@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121110">
+<meta name="theme-color" content="#121110" id="tc">
 <title>Budget</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -61,6 +61,14 @@
   // Open this page with ?setup at the end to change the saved link.
   const url = get();
   if (!url || location.search.includes('setup')) showSetup(); else open(url);
+  // the budget app says which colour the top and bottom bars should be for the page you're on
+  window.addEventListener('message', e => {
+    if (!/(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(e.origin)) return;
+    const t = e.data && e.data.budgetTheme; if (!t) return;
+    const ok = c => /^#[0-9a-f]{6}$/i.test(c);
+    if (ok(t.top)) document.getElementById('tc').setAttribute('content', t.top);
+    if (ok(t.bottom)) document.documentElement.style.background = document.body.style.background = t.bottom;
+  });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
