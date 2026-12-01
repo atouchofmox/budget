@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121110">
+<title>Budget</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  html, body { margin:0; height:100%; background:#121110; overflow:hidden; font-family:system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  #app { position:fixed; inset:0; width:100%; height:100%; border:0; background:#f2f1ed; }
+  .screen { position:fixed; inset:0; background:#FF8000; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .35s; z-index:2; padding:24px; box-sizing:border-box; }
+  .screen img { width:96px; height:96px; border-radius:26px; box-shadow:0 10px 30px rgba(0,0,0,.18); }
+  .screen h1 { margin:0; font-size:22px; font-weight:600; }
+  .screen p { margin:0; font-size:14px; opacity:.9; text-align:center; max-width:320px; line-height:1.45; }
+  .screen input { width:100%; max-width:340px; box-sizing:border-box; padding:14px 16px; border-radius:16px; border:none; font-size:15px; font-family:inherit; }
+  .screen button { width:100%; max-width:340px; padding:15px; border-radius:999px; border:none; background:#121110; color:#fff; font-size:15px; font-weight:600; font-family:inherit; }
+  .err { min-height:18px; font-size:13px; color:#fff; font-weight:600; }
+  .hide { opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div class="screen" id="splash"><img src="icon-512.png" alt=""><h1>Budget</h1></div>
+
+<div class="screen hide" id="setup">
+  <img src="icon-512.png" alt="">
+  <h1>Set up Budget</h1>
+  <p>Paste your Budget app link once. It's saved only on this phone, never on this website.</p>
+  <input id="link" type="url" placeholder="https://script.google.com/macros/s/…/exec?k=…" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="err" id="err"></div>
+  <button onclick="saveLink()">Save and open</button>
+</div>
+
+<script>
+  // Your private app link (with its key) lives only in this phone's storage.
+  const KEY = 'budgetAppUrl';
+  const get = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  const valid = u => /^https:\/\/script\.google\.com\/macros\/(u\/\d+\/)?s\/[\w-]+\/exec\?(.*&)?k=[^&]+/.test(u);
+  function open(url) {
+    document.getElementById('setup').classList.add('hide');
+    const f = document.createElement('iframe');
+    f.id = 'app'; f.src = url; f.allow = 'clipboard-write';
+    f.onload = () => setTimeout(() => document.getElementById('splash').classList.add('hide'), 250);
+    document.body.appendChild(f);
+  }
+  function showSetup() {
+    document.getElementById('splash').classList.add('hide');
+    document.getElementById('setup').classList.remove('hide');
+    document.getElementById('link').value = get();
+  }
+  function saveLink() {
+    const u = document.getElementById('link').value.trim();
+    if (!valid(u)) { document.getElementById('err').textContent = "That doesn't look like your Budget link (it ends in /exec?k=…)."; return; }
+    try { localStorage.setItem(KEY, u); } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+    document.getElementById('splash').classList.remove('hide');
+    open(u);
+  }
+  // Open this page with ?setup at the end to change the saved link.
+  const url = get();
+  if (!url || location.search.includes('setup')) showSetup(); else open(url);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
