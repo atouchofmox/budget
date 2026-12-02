@@ -432,7 +432,7 @@ function openMarkPaid(key) {
 // In the installed app, window.BUDGET_API = { url, key } and requests go straight to the JSON API.
 // Inside Google's own page, google.script.run is used as before.
 const MUTATE = ['addManual','saveTx','deleteTx','setTxTime','setTxAccount','addAccount','saveAccount','saveBudget','deleteBudget','moveBudget','setLeft','setCycleDay',
-  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill'];
+  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings'];
 let OFF = false, SAVED_AT = 0, SYNCING = false;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -656,7 +656,7 @@ function renderAll() {
 function renderHome() {
   renderHomeHead();
   const t = S.today, db = t.dayBudget;
-  let html = dueRows();
+  let html = paydayCard() + dueRows();
 
   // New cards found in alerts: ask once which budget they pay for
   html += S.newAccounts.map(a => `<div class="callout" style="background:#fff6ec;border:1.5px solid var(--acc);margin-bottom:14px">
@@ -668,7 +668,7 @@ function renderHome() {
       <button class="chip" onclick="act('saveAccount','${esc(a.key)}','','none')">Not budgeted</button></div>
     ${a.type === 'account' ? '<div class="sub" style="margin-top:8px">One account can pay for several budgets. Shop names still decide where each payment goes; this is only the fallback.</div>' : ''}</div>`).join('');
 
-  html += cycleHealth() + billsCard() + todayBox();
+  html += cycleHealth() + budgetByBudget() + billsCard() + savingsCard() + todayBox();
   if (S.moneyIn.length) {
     html += `<div class="sechead"><span class="h3">Money in</span><span class="sub">${S.moneyIn.length} to sort</span></div>` +
       S.moneyIn.map(x => `<div class="row" onclick="openTx('${x.id}')"><div class="ic" style="color:var(--grn)"><i class="ti ti-arrow-down-left"></i></div>
@@ -794,6 +794,86 @@ function openAddBill() {
 // ---------- HOME: CYCLE HEALTH, TODAY, ALL BUDGETS ----------
 const cycDay = () => Math.max(1, Math.round((new Date(S.todayISO + 'T12:00:00Z') - new Date(S.startISO + 'T12:00:00Z')) / 864e5) + 1);
 const cycDays = () => { const a = new Date(S.startISO + 'T12:00:00Z'), b = new Date(S.endISO + 'T12:00:00Z'); return Math.round((b - a) / 864e5) + 1; };
+// ---------- Payday, leftovers and the Savings pot (v5.3) ----------
+let paySeen = false;
+function paydayCard() {
+  const P = S.payday; if (!P || !P.pending) return '';
+  if (P.mode === 'late' && !paySeen) { paySeen = true; setTimeout(openPayday, 400); }
+  const tot = P.items.reduce((a, x) => a + x.left, 0);
+  return `<div class="callout" style="background:var(--acc-soft);margin:0 0 10px;display:flex;align-items:center;gap:12px">
+    <div style="width:40px;height:40px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:20px;flex-shrink:0"><i class="ti ${P.mode === 'payday' ? 'ti-coins' : 'ti-calendar-check'}"></i></div>
+    <div class="grow" style="min-width:0"><div style="font-size:15px;font-weight:500">${P.mode === 'payday' ? "It's payday" : 'Last month has ended'}</div>
+      <div class="sub" style="color:#9a5a17">${P.mode === 'payday' ? 'Budgets stay on this month until your salary lands' : `${rm(tot)} left over to sort`}</div></div>
+    <button onclick="openPayday()" style="border:0;background:var(--acc);color:#fff;border-radius:999px;padding:9px 14px;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer">${P.mode === 'payday' ? "Salary's in" : 'Sort it'}</button></div>`;
+}
+let PAYCH = {};
+function openPayday() {
+  const P = S.payday; if (!P || !P.pending) return;
+  PAYCH = {}; P.items.forEach(x => PAYCH[x.id] = x.choice === 'save' ? 'save' : 'roll');
+  const now = new Date(), hh = now.getHours(), t = ((hh % 12) || 12) + ':' + String(now.getMinutes()).padStart(2, '0') + ' ' + (hh < 12 ? 'am' : 'pm');
+  showModal(`<div id="paysheet"></div>`);
+  drawPayday(P.mode === 'payday' ? `This month closes now · ${t}` : esc(P.label || ''));
+}
+function drawPayday(sub) {
+  const P = S.payday, el = document.getElementById('paysheet'); if (!el) return;
+  el.dataset.sub = sub || el.dataset.sub || '';
+  const tot = P.items.reduce((a, x) => a + x.left, 0);
+  const roll = P.items.filter(x => PAYCH[x.id] === 'roll').reduce((a, x) => a + x.left, 0), save = tot - roll;
+  const seg = x => `<div class="seg" style="width:170px;flex-shrink:0"><button class="${PAYCH[x.id] === 'roll' ? 'on' : ''}" style="font-size:12px;padding:7px 4px" onclick="PAYCH['${x.id}']='roll';drawPayday()">Roll over</button><button class="${PAYCH[x.id] === 'save' ? 'on' : ''}" style="font-size:12px;padding:7px 4px" onclick="PAYCH['${x.id}']='save';drawPayday()">Savings</button></div>`;
+  el.innerHTML = `<div style="text-align:center;padding:4px 0 2px"><div style="font-size:18px;font-weight:500">${P.mode === 'payday' ? 'Start the new month?' : "Last month's leftovers"}</div>
+      <div class="sub" style="margin-top:4px">${el.dataset.sub}</div>
+      <div style="font-size:34px;letter-spacing:-1px;color:${tot > 0 ? 'var(--grn)' : 'var(--ink)'};margin-top:10px">${rm(tot)}</div>
+      <div class="sub">${P.items.length ? `left over across ${P.items.length} budget${P.items.length === 1 ? '' : 's'}` : 'nothing left over this time'}</div></div>
+    ${P.items.length ? `<div class="lbl" style="margin-top:12px">What should happen to each?</div>
+    ${P.items.map(x => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f3f2ee"><span style="width:8px;height:8px;border-radius:50%;background:${x.colour};flex-shrink:0"></span>
+      <div class="grow" style="min-width:0"><div style="font-size:14px">${esc(x.name)}</div><div class="sub">${rm(x.left)}</div></div>${seg(x)}</div>`).join('')}
+    <div class="kv" style="margin-top:10px"><span class="g">Into next month</span><span>${rm(roll)}</span></div>
+    <div class="kv"><span class="g">Into Savings</span><span style="color:var(--grn)">${rm(save)}</span></div>` : ''}
+    <button class="btn acc" style="margin-top:10px" onclick="act('startNewMonth', PAYCH, Date.now())">${P.mode === 'payday' ? 'Start new month' : 'Done'}</button>
+    ${P.mode === 'payday' ? '<div class="sub" style="text-align:center;margin-top:8px">Not yet? Close this. If you never tap, the new month starts at 11:59 pm.</div>' : ''}`;
+}
+// Each budget against an even split of the month so far
+function budgetByBudget() {
+  const days = cycDays(), day = Math.min(days, cycDay());
+  const rows = homeBuds().filter(b => b.kind !== 'none' && b.total > 0).map(b => ({ b: b, d: r2(b.total * day / days - (b.total - b.left)), untouched: b.total - b.left < 0.005 }))
+    .sort((x, y) => y.d - x.d);
+  if (!rows.length) return '';
+  const tot = rows.reduce((a, r) => a + r.d, 0), up = tot >= 0;
+  const ahead = rows.filter(r => r.d > 0.005), behind = rows.filter(r => r.d < -0.005);
+  const sa = ahead.reduce((a, r) => a + r.d, 0), sb = -behind.reduce((a, r) => a + r.d, 0);
+  const bar = sa + sb > 0 ? `<div style="display:flex;gap:3px;height:8px;margin:10px 0 4px">${sa ? `<div style="flex:${sa.toFixed(2)};display:flex;gap:2px">${ahead.map(r => `<i style="flex:${r.d.toFixed(2)};background:#12A37F;border-radius:3px"></i>`).join('')}</div>` : ''}${sb ? `<div style="flex:${sb.toFixed(2)};display:flex;gap:2px">${behind.map(r => `<i style="flex:${(-r.d).toFixed(2)};background:var(--bad);border-radius:3px"></i>`).join('')}</div>` : ''}</div>` : '';
+  const proj = rows.reduce((a, r) => { const spent = r.b.total - r.b.left; return a + (r.b.total - (day ? spent / day * days : spent)); }, 0);
+  return `<div class="callout" style="background:#fff;margin:0 0 10px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="h3">Budget by budget</span><span class="sub">vs an even split by today</span></div>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><div style="font-size:26px;letter-spacing:-.6px;color:${up ? 'var(--grn)' : 'var(--bad)'}">${rm(Math.abs(tot))}</div><div class="sub">${up ? 'ahead overall' : 'behind overall'}</div></div>
+    ${bar}
+    ${rows.map(r => `<div class="kv" style="padding:7px 0;align-items:center;cursor:pointer" onclick="openBudget('${r.b.id}')"><span style="display:flex;align-items:center;gap:8px;min-width:0"><span style="width:8px;height:8px;border-radius:50%;background:${r.b.colour};flex-shrink:0"></span>${esc(r.b.name)}${r.untouched ? ' <span class="sub">· untouched</span>' : ''}</span>
+      <span style="white-space:nowrap;color:${r.d >= -0.005 ? 'var(--grn)' : 'var(--bad)'}">${r.d >= -0.005 ? '+' : '−'}${rm(Math.abs(r.d))}</span></div>`).join('')}
+    <div class="sub" style="margin-top:6px">${proj >= 0 ? `At this pace about <b style="color:var(--grn);font-weight:500">${rm(proj)}</b> is left over on ${fmtShort(S.endISO)}` : `At this pace you'd be about <b style="color:var(--bad);font-weight:500">${rm(-proj)}</b> over by ${fmtShort(S.endISO)}`}</div></div>`;
+}
+function fmtShort(iso) { const d = new Date(iso + 'T12:00:00Z'); return d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]; }
+function savingsCard() {
+  const V = S.savings; if (!V || (!V.total && !V.cycles.length)) return '';
+  const mx = Math.max(1, ...V.cycles.map(c => c.amount));
+  const mon = c => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(c.cycle.slice(5, 7)) - 1] || c.cycle;
+  return `<div class="callout" style="background:#fff;margin:0 0 10px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="h3"><i class="ti ti-pig-money"></i> Savings</span><span style="font-size:12px;color:var(--acc);cursor:pointer" onclick="openSavings()">Details ›</span></div>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><div style="font-size:26px;letter-spacing:-.6px">${rm(V.total)}</div><div class="sub">saved from budgets</div></div>
+    ${V.cycles.length ? `<div style="display:flex;align-items:flex-end;gap:10px;height:76px;margin-top:10px">${V.cycles.map(c => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><div class="sub" style="font-size:11px">+${Math.round(c.amount)}</div><div style="width:100%;height:${Math.max(4, c.amount / mx * 44).toFixed(0)}px;background:#12A37F;border-radius:6px 6px 3px 3px"></div><div class="sub" style="font-size:11px">${mon(c)}</div></div>`).join('')}</div>` : ''}
+    <div style="display:flex;gap:8px;margin-top:12px"><div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px;min-width:0"><div class="sub">Biggest saver</div><div style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${V.best ? esc(V.best.name) + ' · ' + rm(V.best.amount) : '—'}</div></div>
+      <div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px"><div class="sub">Used from savings</div><div style="font-size:15px">${rm(V.used)}</div></div></div></div>`;
+}
+function openSavings() {
+  const V = S.savings || { total: 0, history: [] };
+  showModal(`<div style="font-size:18px;font-weight:500">Savings</div><div class="sub">Money your budgets didn't need. A record only: move the real money yourself.</div>
+    <div style="font-size:34px;letter-spacing:-1px;margin:10px 0 4px">${rm(V.total)}</div>
+    <div class="lbl">Use savings</div>
+    <div style="display:flex;gap:8px"><input type="number" id="svamt" step="0.01" inputmode="decimal" placeholder="Amount" style="flex:1"><input type="text" id="svnote" placeholder="What for?" style="flex:1.4"></div>
+    <div class="err" id="err"></div>
+    <button class="btn acc" style="margin-top:10px" onclick="const v=parseFloat(val('svamt'));if(!(v>0)){document.getElementById('err').textContent='Enter an amount.';return;}if(v>${V.total}+0.005){document.getElementById('err').textContent='That\\'s more than you have saved.';return;}act('useSavings',v,val('svnote'))">Take it out</button>
+    <div class="lbl" style="margin-top:18px">History</div>
+    ${V.history.length ? V.history.map(h => `<div class="kv" style="padding:8px 0;border-bottom:1px solid #f3f2ee"><span><span style="font-size:14px">${esc(h.amount < 0 ? (h.note || 'Used') : h.name)}</span><br><span class="sub">${esc(h.when)}</span></span><span style="color:${h.amount < 0 ? 'var(--bad)' : 'var(--grn)'}">${h.amount < 0 ? '−' : '+'}${rm(Math.abs(h.amount))}</span></div>`).join('') : '<div class="empty">Nothing yet. Leftovers you send to Savings show up here.</div>'}`);
+}
 function cycleHealth() {
   const bs = homeBuds(), total = bs.reduce((x, b) => x + b.total, 0), spent = bs.reduce((x, b) => x + (b.total - b.left), 0);
   const days = cycDays(), day = Math.min(days, cycDay()), pace = total * day / days, diff = pace - spent;
