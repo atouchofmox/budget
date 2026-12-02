@@ -2365,8 +2365,8 @@ function drawSplitView(t) {
     <div class="lbl">Owed to you</div>${sp.ppl.map(row).join('')}
     <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="margin:0;padding:11px;background:var(--soft);font-size:14px" onclick="openSplit('${t.id}')">Edit split</button>
       ${unpaid.length ? `<button class="btn" style="margin:0;padding:11px;background:var(--soft);font-size:14px" onclick="spRemind('${t.id}')"><i class="ti ti-brand-whatsapp" style="margin-right:4px"></i>Remind${unpaid.length === 1 ? ' ' + esc(unpaid[0].n) : ''}</button>` : ''}</div>
-    <button class="btn ghost" onclick="openTx('${t.id}',1)">Edit payment details</button>
-    ${unpaid.length ? `<button class="btn ghost" style="color:var(--bad);margin-top:0" onclick="act('forgetOwed','${t.id}')">They're not paying · count it as my spending</button>` : ''}`);
+    <button class="btn ghost" style="margin-top:10px" onclick="openTx('${t.id}',1)">Edit payment details</button>
+    ${unpaid.length ? `<div style="text-align:center;margin-top:14px"><span style="color:var(--bad);font-size:14px;cursor:pointer;padding:8px" onclick="act('forgetOwed','${t.id}')">They're not paying · count it as my spending</span></div>` : ''}`);
   wire('spk', v => { const p = sp.ppl[+v]; const paid = left(p) > 0.005;
     act('markSplitPaid', t.id, p.n, paid).then(() => { const n = findTx(t.id); if (n && n.split) drawSplitView(n); }); });
 }
