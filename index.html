@@ -220,6 +220,24 @@
   #toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px); transform:translate(-50%,20px); opacity:0; pointer-events:none; transition:all .3s; background:#121110; color:#fff; border-radius:999px; padding:10px 16px; font-size:13px; display:flex; gap:8px; align-items:center; box-shadow:0 8px 24px rgba(0,0,0,.3); z-index:999; white-space:nowrap; }
   #toast.on { opacity:1; transform:translate(-50%,0); }
   #toast .tk { width:18px; height:18px; border-radius:50%; background:#12A37F; display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
+  .bmode { display:flex; background:var(--soft); border-radius:999px; padding:4px; margin-bottom:14px; }
+  .bmode button { flex:1; border:0; background:none; padding:9px; border-radius:999px; font-size:13.5px; color:#77756f; cursor:pointer; }
+  .bmode button.on { background:#121110; color:#fff; font-weight:500; }
+  .dsum { background:var(--soft); border-radius:20px; padding:14px 14px 12px; }
+  .dpk { border:0; background:#fff; border-radius:999px; padding:6px 11px; font-size:12.5px; color:var(--grn); cursor:pointer; }
+  .dpk b { font-weight:600; } .dpk.ov { color:var(--bad); }
+  .dpk.on { background:var(--grn); color:#fff; } .dpk.ov.on { background:var(--bad); }
+  .dstrip { display:flex; gap:3px; margin-top:12px; }
+  .dstrip i { flex:1; height:18px; border-radius:5px; background:var(--grn); transition:opacity .2s; } .dstrip i.ov { background:var(--bad); } .dstrip i.dim { opacity:.18; }
+  .drow { display:flex; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid #f3f2ee; cursor:pointer; }
+  .drow .name { font-size:15px; } .drow.open { border-bottom:0; }
+  .dd { font-size:14px; font-weight:600; color:var(--grn); white-space:nowrap; } .dd.ov { color:var(--bad); }
+  .dopen { padding:2px 0 10px 48px; border-bottom:1px solid #f3f2ee; }
+  .dshare { position:relative; display:flex; height:10px; border-radius:99px; background:var(--soft); margin:2px 0 7px; }
+  .dshare i { display:block; height:100%; } .dshare i:first-child { border-radius:99px 0 0 99px; } .dshare i:last-of-type { border-radius:0 99px 99px 0; }
+  .dshare u { position:absolute; top:-4px; width:2px; height:18px; border-radius:2px; background:#121110; }
+  .dtip { display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--bad); background:#fde8e8; border-radius:12px; padding:8px 10px; margin:8px 0 2px; }
+  .dopen .txr { padding:8px 0; } .dopen .txr:last-child { border-bottom:0; }
   #setup { position:fixed; inset:0; background:#FF8000; color:#fff; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:2000; padding:24px; }
   #setup img { width:96px; height:96px; border-radius:26px; box-shadow:0 10px 30px rgba(0,0,0,.18); }
   #setup h1 { margin:0; font-size:22px; font-weight:600; }
@@ -297,6 +315,7 @@ setTimeout(function () { if (!window.BOOT_OK && typeof S === 'undefined') bootMs
 <script>
 const KEY = (window.BUDGET_API || {}).key || '';
 let listFilter = 'all', listQuery = '';
+let budgetMode = 'list', dayOpen = null, dayPick = 'all';
 let S = null, CAL = null, calOff = 0, calFilter = 'all', curBudget = null, budgetTag = 'All', curDay = null, dayFilter = 'all', cur = null, view = 'home';
 const ICONS = ['ti-bowl','ti-sun','ti-ball-tennis','ti-gas-station','ti-road','ti-barbell','ti-shopping-cart','ti-coffee','ti-device-gamepad-2','ti-gift',
   'ti-plane','ti-paw','ti-home','ti-heart','ti-shirt','ti-book','ti-movie','ti-music','ti-baby-carriage','ti-pill','ti-car','ti-bus','ti-tools','ti-wallet'];
@@ -1388,7 +1407,7 @@ function openPlus() {
 }
 
 // ---------- BUDGET DETAIL ----------
-function openBudget(id) { curBudget = id; budgetTag = 'All'; go('budget'); renderBudget(); }
+function openBudget(id) { curBudget = id; budgetTag = 'All'; dayOpen = null; dayPick = 'all'; go('budget'); renderBudget(); }
 function renderBudget() {
   const b = bud(curBudget);
   const items = S.all.filter(t => t.direction === 'out' && t.budget === b.id);
@@ -1419,10 +1438,73 @@ function renderBudget() {
       <div style="margin:4px 0 14px">${extra}</div>
     </div>
     <div class="sheet" style="min-height:40vh">
+      ${isOut ? '' : `<div class="bmode"><button class="${budgetMode === 'list' ? 'on' : ''}" onclick="budgetMode='list';renderBudget()">Transactions</button><button class="${budgetMode === 'day' ? 'on' : ''}" onclick="budgetMode='day';renderBudget()">By day</button></div>`}
+      ${!isOut && budgetMode === 'day' ? byDay(b, items) : `
       <div class="chips">${tags.map(x => `<button class="chip ${x === budgetTag ? 'on' : ''}" onclick="budgetTag='${esc(x)}';renderBudget()">${esc(x)}</button>`).join('')}</div>
       <div class="sechead" style="margin-top:16px"><span class="h3">Transactions</span><span class="sub">${shown.length} item${shown.length === 1 ? '' : 's'}</span></div>
-      <div style="margin-top:6px">${shown.length ? shown.map(t => txRow(t)).join('') : '<div class="empty">Nothing here yet this cycle.</div>'}</div>
+      <div style="margin-top:6px">${shown.length ? shown.map(t => txRow(t)).join('') : '<div class="empty">Nothing here yet this cycle.</div>'}</div>`}
     </div>`;
+}
+// ---------- A budget's spending day by day, against its daily amount ----------
+function dayLabel(iso) {
+  if (iso === S.todayISO) return 'Today';
+  const y = new Date(new Date(S.todayISO + 'T12:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
+  if (iso === y) return 'Yesterday';
+  const d = new Date(iso + 'T12:00:00Z');
+  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];
+}
+function budgetDays(b, items) {
+  const all = daysBetween(S.startISO, S.endISO);
+  const on = iso => { const w = new Date(iso + 'T12:00:00Z').getUTCDay(), wk = w > 0 && w < 6; return b.days === 'weekday' ? wk : b.days === 'weekend' ? !wk : true; };
+  const per = r2(b.total / Math.max(1, all.filter(on).length));
+  const byDay = {};
+  items.filter(t => t.status !== 'hold').forEach(t => (byDay[t.day] = byDay[t.day] || []).push(t));
+  const list = all.filter(d => d <= S.todayISO && (on(d) || byDay[d])).reverse().map(d => {
+    const tx = (byDay[d] || []).slice().sort((x, y) => (x.hm || '') < (y.hm || '') ? -1 : 1);
+    const spent = r2(tx.reduce((a, t) => a + (t.cost || 0), 0)), allow = on(d) ? per : 0;
+    return { d: d, tx: tx, spent: spent, allow: allow, off: !on(d), over: spent > allow + 0.005 };
+  });
+  return { per: per, list: list };
+}
+function miniRing(p, col, size) {
+  size = size || 36; const r = size / 2 - 3.5, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p));
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="flex-shrink:0"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="#efeeea" stroke-width="4"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
+}
+function byDay(b, items) {
+  const D = budgetDays(b, items), days = D.list.filter(x => !x.off || x.tx.length);
+  if (!days.length) return '<div class="empty" style="margin-top:16px">No days yet this cycle.</div>';
+  const scored = days.filter(x => !x.off), under = scored.filter(x => !x.over).length, over = scored.length - under;
+  const shown = days.filter(x => dayPick === 'all' || (dayPick === 'over' ? x.over && !x.off : !x.over && !x.off));
+  const strip = scored.slice().reverse().map(x => `<i class="${x.over ? 'ov' : ''} ${dayPick !== 'all' && (dayPick === 'over') !== x.over ? 'dim' : ''}"></i>`).join('');
+  const per = b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : 'day';
+  const pick = v => `dayPick=dayPick==='${v}'?'all':'${v}';dayOpen=null;renderBudget()`;
+  return `<div class="dsum">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div><div class="h3">${rm(D.per)} a ${per}</div><div class="sub">${scored.length} ${per}s so far this cycle</div></div>
+        <div style="display:flex;gap:6px"><button class="dpk ${dayPick === 'under' ? 'on' : ''}" onclick="${pick('under')}"><b>${under}</b> under</button><button class="dpk ov ${dayPick === 'over' ? 'on' : ''}" onclick="${pick('over')}"><b>${over}</b> over</button></div></div>
+      <div class="dstrip">${strip}</div></div>
+    <div style="margin-top:6px">${shown.length ? shown.map(x => dayRow(b, x)).join('') : '<div class="empty">No days like that yet.</div>'}</div>`;
+}
+function dayRow(b, x) {
+  const open = dayOpen === x.d, n = x.tx.length;
+  const delta = x.off ? `<span class="sub">off day</span>` : x.over ? `<span class="dd ov">+${num(x.spent - x.allow)}</span>` : `<span class="dd">−${num(x.allow - x.spent)}</span>`;
+  const ring = miniRing(x.off ? 1 : x.allow ? x.spent / x.allow : 0, x.off ? '#c9c7c1' : x.over ? '#E5484D' : b.colour);
+  let body = '';
+  if (open) {
+    const full = Math.max(x.spent, x.allow) || 1;
+    let run = 0, tip = null;
+    const shades = [b.colour, mixHex(b.colour, '#ffffff', 0.35), mixHex(b.colour, '#ffffff', 0.6)];
+    const segs = x.tx.map((t, i) => { run += t.cost || 0; if (!tip && x.allow && run > x.allow + 0.005) tip = { t: t, i: i }; return `<i style="width:${((t.cost || 0) / full * 100).toFixed(1)}%;background:${shades[i % 3]}"></i>`; }).join('');
+    const ord = ['1st','2nd','3rd'];
+    body = `<div class="dopen">${n && !x.off ? `<div class="dshare">${segs}<u style="left:${(x.allow / full * 100).toFixed(1)}%"></u></div>
+      <div style="display:flex;justify-content:space-between" class="sub"><span>${n} payment${n === 1 ? '' : 's'}, in order</span><span>${rm(x.allow)} mark</span></div>` : ''}
+      ${tip ? `<div class="dtip"><i class="ti ti-alert-circle"></i><span>Went over at <b>${esc(tip.t.merchant)}</b>${n > 1 ? ', the ' + (ord[tip.i] || (tip.i + 1) + 'th') + ' payment' : ''}</span></div>` : ''}
+      ${n ? x.tx.slice().reverse().map(t => txRow(t, t.time)).join('') : '<div class="sub" style="padding:8px 0 4px">Nothing spent</div>'}</div>`;
+  }
+  return `<div class="drow ${open ? 'open' : ''}" onclick="dayOpen=dayOpen==='${x.d}'?null:'${x.d}';renderBudget()">${ring}
+      <div class="grow"><div class="name">${dayLabel(x.d)}</div><div class="sub">${n ? n + ' payment' + (n === 1 ? '' : 's') + ' · ' + rm(x.spent) : 'Nothing spent'}</div></div>
+      ${delta}<i class="ti ti-chevron-${open ? 'up' : 'down'}" style="color:#c9c7c1;font-size:16px"></i></div>${body}`;
 }
 function txRow(t, whenOverride) {
   const when = whenOverride || t.when;
