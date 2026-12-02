@@ -407,7 +407,7 @@ function openCard(key) {
   const a = S.accounts.find(x => x.key === key); if (!a) return;
   const credit = a.type === 'credit';
   let kv = `<div class="kv"><span class="g">Type</span><span>${esc(TYPENAME[a.type] || a.type)}</span></div>
-    <div class="kv"><span class="g">Pays for</span><span>${esc(a.budget && a.budget !== 'none' ? bname(a.budget) : 'Not budgeted')}</span></div>`;
+    <div class="kv"><span class="g">Pays for</span><span style="text-align:right">${esc(budNames(a))}</span></div>`;
   if (credit && a.dueISO) {
     kv += `<div class="kv"><span class="g">Statement / due</span><span>${ordinal(a.statementDay)} / ${ordinal(a.dueDay)}</span></div>
       <div class="kv"><span class="g">Last statement</span><span>${rm(a.bill)}</span></div>
@@ -1247,6 +1247,8 @@ function wireBud() {
 // ---------- CARDS SCREEN: CARD STACK ----------
 let homeCard = 0;
 try { homeCard = Number(localStorage.getItem('homeCard')) || 0; } catch (e) {}
+const budsOf = a => String((a && a.budget) || '').split(',').map(x => x.trim()).filter(x => x && x !== 'none');
+const budNames = a => { const l = budsOf(a); return l.length ? l.map(bname).join(', ') : 'Not budgeted'; };
 const stackCards = () => S.accounts.filter(a => a.budget !== '' || a.type === 'credit');
 function tint(c) {
   if (lum(c) < 0.15) return { bg: 'linear-gradient(180deg,#0e0d0c 0%,#2a2724 60%,#4a4540 100%)', ink: '#fff' };
@@ -1272,7 +1274,7 @@ function homeLabel(a) {
     else { label = 'Spent this cycle'; val = S.all.filter(t => t.account === a.key && t.direction === 'out' && t.status !== 'hold').reduce((x, t) => x + t.cost, 0); }
     if (mine.length === 1) { const b = mine[0]; pill = `${esc(b.name)} · ${rm(b.daily)} a ${unitOf(b)}`; }
     else if (mine.length > 1) pill = mine.slice(0, 3).map(b => `${esc(b.name)} ${num(b.left)}`).join(' · ');
-    else pill = a.budget && a.budget !== 'none' ? esc(bname(a.budget)) : 'Not budgeted';
+    else pill = esc(budNames(a));
     btns = [['ti-adjustments', 'Correct', mine.length === 1 ? `openCorrect('${mine[0].id}')` : `go('set')`]];
   }
   btns.push(['ti-palette', 'Edit', `openAccount('${esc(a.key)}')`]);
@@ -2296,7 +2298,7 @@ function renderManage() {
 function openBudgetEditor(id) {
   const b = id ? bud(id) : null;
   cur = b ? { id: b.id, name: b.name, monthly: b.monthly, icon: b.icon, colour: b.colour, days: b.days, pocket: b.kind === 'pocket', kind: b.kind, rollover: b.rollover,
-               accounts: S.accounts.filter(a => a.budget === b.id).map(a => a.key), confirm: false }
+               accounts: S.accounts.filter(a => budsOf(a).includes(b.id)).map(a => a.key), confirm: false }
             : { id: '', name: '', monthly: '', icon: 'ti-wallet', colour: '#FF8000', days: 'all', pocket: false, kind: 'spend', rollover: false, accounts: [], confirm: false };
   drawBudgetEditor();
 }
@@ -2311,7 +2313,7 @@ function drawBudgetEditor() {
     <div class="lbl">Allowance counts</div>
     <div class="seg">${[['weekday','Weekdays'],['weekend','Weekends'],['all','Every day'],['week','Weekly']].map(([v, l]) => `<button class="${c.days === v ? 'on' : ''}" data-dy="${v}">${l}</button>`).join('')}</div>
     <div class="lbl">Paid with</div>
-    ${S.accounts.length ? S.accounts.map(a => { const on = c.accounts.includes(a.key); const elsewhere = !on && a.budget && a.budget !== 'none' && a.budget !== c.id;
+    ${S.accounts.length ? S.accounts.map(a => { const on = c.accounts.includes(a.key); const elsewhere = !on && a.type !== 'account' && budsOf(a).length && !budsOf(a).includes(c.id);
       return `<div class="pick ${on ? 'on' : ''}" data-ac="${esc(a.key)}"><div class="ic" style="width:34px;height:34px;font-size:16px"><i class="ti ${TYPEICON[a.type] || 'ti-credit-card'}"></i></div>
         <div class="grow"><div class="name" style="font-size:13px">${esc(a.label)}</div><div class="sub" style="font-size:11px">${esc(TYPENAME[a.type] || '')}${elsewhere ? ' · now in ' + esc(bname(a.budget)) : ''}</div></div>
         <i class="ti ${on ? 'ti-circle-check' : 'ti-circle'}" style="font-size:20px;color:${on ? 'var(--acc)' : '#c9c7c1'}"></i></div>`; }).join('')
@@ -2357,7 +2359,7 @@ function renderAccounts() {
       <div class="sechead" style="${check ? '' : 'margin-top:0'}"><span class="h3">All methods</span><span class="sub">${S.accounts.length}</span></div>
       ${S.accounts.length ? S.accounts.map(a => `<div class="row" onclick="openAccount('${esc(a.key)}')"><span style="width:30px;height:20px;border-radius:5px;background:${cardColour(a)};flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)"></span>
         <div class="grow"><div class="name">${esc(cardName(a))}</div><div class="sub">${esc(a.bank)} ${esc((TYPENAME[a.type] || '').toLowerCase())}${a.last4 ? ' •' + esc(a.last4) : ''}${a.type === 'credit' && a.dueDay ? ' · due ' + ordinal(a.dueDay) : ''}</div></div>
-        <span class="pill ${a.budget ? 'soft' : 'acc'}">${a.budget ? esc(bname(a.budget)) : 'Choose'}</span></div>`).join('')
+        <span class="pill ${a.budget ? 'soft' : 'acc'}">${a.budget ? esc(budNames(a)) : 'Choose'}</span></div>`).join('')
         : '<div class="empty">Nothing yet. Cards and accounts appear here as soon as a payment alert comes in, or add one yourself.</div>'}
       <button class="btn acc" onclick="openNewAccount()"><i class="ti ti-plus"></i> Add payment method</button>
       ${S.accounts.some(a => a.type === 'account') ? '<div class="note" style="margin-top:16px">A shared account like Ryt Main pays for several budgets, so the app still sorts its payments by shop name. Its budget here is only the fallback.</div>' : ''}
@@ -2370,7 +2372,7 @@ function openNewAccount() {
 function openAccount(key) {
   const isNew = !key;
   const a = isNew ? { key: '', label: '', bank: 'Maybank', type: 'debit', last4: '', used: 0, have: null, pattern: 'lines' } : S.accounts.find(x => x.key === key); if (!a) return;
-  cur = { key, isNew, budget: a.budget || '', name: isNew ? '' : cardName(a), colour: isNew ? CARD_COLOURS[S.accounts.length % 6] : cardColour(a), pattern: a.pattern || 'lines',
+  cur = { key, isNew, budget: budsOf(a)[0] || (a.budget === 'none' ? 'none' : ''), buds: budsOf(a), name: isNew ? '' : cardName(a), colour: isNew ? CARD_COLOURS[S.accounts.length % 6] : cardColour(a), pattern: a.pattern || 'lines',
     type: a.type, sd: a.statementDay || '', dd: a.dueDay || '', bank: a.bank, last4: a.last4 || '', linked: a.linkedTo || '' };
   const keep = window.keepAcc = () => { if (val('alab') !== null) cur.name = val('alab'); if (val('asd') !== null) cur.sd = val('asd'); if (val('add') !== null) cur.dd = val('add'); if (val('al4') !== null) cur.last4 = val('al4'); };
   const days = sel => '<option value="">—</option>' + Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${String(d) === String(sel) ? 'selected' : ''}>${ordinal(d)}</option>`).join('');
@@ -2395,7 +2397,10 @@ function openAccount(key) {
           <input type="file" accept="image/*" style="display:none" onchange="if(this.files[0]){keepAcc();openCropper(this.files[0],'${esc(c.key)}')}"></label>
         ${cardImg(c.key) ? `<button class="btn" style="margin:0;flex:0 0 auto;padding:11px 16px;background:var(--soft);font-size:14px" onclick="keepAcc();setCardImg('${esc(c.key)}',null);ACCDRAW()">Remove</button>` : ''}</div>
         <div class="sub" style="margin-top:6px">Use the front of the card or the bank's product image. Never the back.</div>`}
-      <div class="lbl">Pays for</div><div class="wrapchips">${chipsHtml(S.budgets.filter(b => b.kind !== 'none').map(b => ({ v:b.id, l:b.name })).concat([{ v:'none', l:'Not budgeted' }]), c.budget, 'b')}</div>
+      <div class="lbl">Pays for${c.type === 'account' ? ' <span class="g">(pick all that apply)</span>' : ''}</div>
+      ${c.type === 'account' ? `<div class="wrapchips">${S.budgets.filter(b => b.kind !== 'none').map(b => `<button class="chip ${c.buds.includes(b.id) ? 'on' : ''}" data-bm="${esc(b.id)}">${c.buds.includes(b.id) ? '<i class="ti ti-check"></i> ' : ''}${esc(b.name)}</button>`).join('')}<button class="chip ${!c.buds.length ? 'on' : ''}" data-bm="">Not budgeted</button></div>
+        <div class="sub" style="margin-top:6px">Shop names still decide where each payment goes. If a payment could belong to more than one of these, the app asks you to tag it.</div>`
+      : `<div class="wrapchips">${chipsHtml(S.budgets.filter(b => b.kind !== 'none').map(b => ({ v:b.id, l:b.name })).concat([{ v:'none', l:'Not budgeted' }]), c.budget, 'b')}</div>`}
       ${c.type === 'credit' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div><div class="lbl">Statement day</div><select id="asd" style="${selStyle}">${days(c.sd)}</select></div>
           <div><div class="lbl">Due day</div><select id="add" style="${selStyle}">${days(c.dd)}</select></div></div>
@@ -2405,9 +2410,10 @@ function openAccount(key) {
     wire('b', v => { keep(); cur.budget = v; draw(); });
     wire('co', v => { keep(); cur.colour = v; draw(); });
     wire('pt', v => { keep(); cur.pattern = v; draw(); });
-    wire('ty', v => { keep(); cur.type = v; draw(); });
     wire('bk', v => { keep(); cur.bank = v; draw(); });
     wire('ln', v => { keep(); cur.linked = v; draw(); });
+    wire('bm', v => { keep(); if (!v) cur.buds = []; else cur.buds = cur.buds.includes(v) ? cur.buds.filter(x => x !== v) : cur.buds.concat([v]); cur.budget = cur.buds[0] || 'none'; draw(); });
+    wire('ty', v => { keep(); if (v === 'account' && !cur.buds.length && cur.budget && cur.budget !== 'none') cur.buds = [cur.budget]; if (v !== 'account' && cur.buds.length) cur.budget = cur.buds[0]; cur.type = v; draw(); });
     const cp = document.getElementById('acol'); cp.onchange = () => { keep(); cur.colour = cp.value; draw(); };
   };
   window.ACCDRAW = draw;
@@ -2479,12 +2485,12 @@ function saveAccountEd() {
   if (c.isNew) {
     if (val('al4') !== null) c.last4 = val('al4');
     if (c.last4 && !/^\d{4}$/.test(String(c.last4).trim())) { document.getElementById('err').textContent = 'Last 4 digits should be 4 numbers, or leave it empty.'; return; }
-    const m = { name: c.name.trim(), bank: c.bank, type: c.type, last4: String(c.last4 || '').trim(), budget: c.budget || 'none', colour: c.colour, pattern: c.pattern, statement_day: c.sd || '', due_day: c.dd || '' };
+    const m = { name: c.name.trim(), bank: c.bank, type: c.type, last4: String(c.last4 || '').trim(), budget: c.type === 'account' ? (c.buds.length ? c.buds.join(',') : 'none') : (c.budget || 'none'), colour: c.colour, pattern: c.pattern, statement_day: c.sd || '', due_day: c.dd || '' };
     return call('addAccount', m).then(st => { closeModal(); S = st; renderAll(); }).catch(e => { document.getElementById('err').textContent = String(e.message || e).replace(/^Error: /, ''); });
   }
   if (val('al4') !== null) c.last4 = val('al4');
   if (c.last4 && !/^\d{4}$/.test(String(c.last4).trim())) { document.getElementById('err').textContent = 'Last 4 digits should be 4 numbers, or leave it empty.'; return; }
-  act('saveAccount', c.key, c.name.trim(), c.budget || 'none', { colour: c.colour, pattern: c.pattern, type: c.type, statement_day: c.sd || '', due_day: c.dd || '', linked_to: c.type === 'debit' ? c.linked || '' : '', last4: String(c.last4 || '').trim() });
+  act('saveAccount', c.key, c.name.trim(), c.type === 'account' ? (c.buds.length ? c.buds.join(',') : 'none') : (c.budget || 'none'), { colour: c.colour, pattern: c.pattern, type: c.type, statement_day: c.sd || '', due_day: c.dd || '', linked_to: c.type === 'debit' ? c.linked || '' : '', last4: String(c.last4 || '').trim() });
 }
 
 if (!window.NO_BOOT) load();
