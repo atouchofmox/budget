@@ -439,7 +439,7 @@ function openMarkPaid(key) {
 // In the installed app, window.BUDGET_API = { url, key } and requests go straight to the JSON API.
 // Inside Google's own page, google.script.run is used as before.
 const MUTATE = ['addManual','saveTx','deleteTx','setTxTime','setTxAccount','addAccount','saveAccount','saveBudget','deleteBudget','moveBudget','setLeft','setCycleDay',
-  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings','shiftBudget','undoShift','dismissTransfer'];
+  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings','shiftBudget','undoShift','dismissTransfer','splitTx','markSplitPaid'];
 let OFF = false, SAVED_AT = 0, SYNCING = false;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -539,6 +539,20 @@ function guess(fn, a, tmp) {
     const f = B(a[0]), t = B(a[1]), v = r2(parseFloat(a[2]) || 0); if (!f || !t) return;
     f.total = r2(f.total - v); f.left = r2(f.left - v); f.moved = r2((f.moved || 0) - v);
     t.total = r2(t.total + v); t.left = r2(t.left + v); t.moved = r2((t.moved || 0) + v);
+  } else if (fn === 'splitTx' || fn === 'markSplitPaid') {
+    const t = T(a[0]); if (!t) return;
+    let sp = t.split ? JSON.parse(JSON.stringify(t.split)) : null;
+    if (fn === 'splitTx') {
+      const old = sp ? sp.ppl : [];
+      const ppl = (a[2] || []).filter(x => x.n && x.a > 0).map(x => { const w = old.find(o => o.n.toUpperCase() === x.n.toUpperCase()); return Object.assign({ p: w ? Math.min(x.a, w.p || 0) : 0, by: w ? w.by : '', via: w ? w.via : '' }, x); });
+      sp = ppl.length ? { m: a[1], ppl: ppl } : null;
+    } else { const x = sp && sp.ppl.find(p => p.n === a[1]); if (x) { x.p = a[2] ? x.a : 0; x.by = a[2] ? 'mark' : ''; } }
+    const owed = sp ? r2(sp.ppl.reduce((s, x) => s + x.a, 0)) : 0, paid = sp ? r2(sp.ppl.reduce((s, x) => s + (x.p || 0), 0)) : 0;
+    if (t.cost) spend(t.budget, -t.cost);
+    Object.assign(t, { split: sp, owed: owed, owedName: sp ? sp.ppl.map(x => x.n).join(', ') : '', owedPaid: paid, remaining: r2(owed - paid), cost: r2(t.amount - owed), pending: true });
+    spend(t.budget, t.cost);
+    S.owed = (S.owed || []).filter(x => x.id !== t.id); if (t.remaining > 0.005) S.owed.unshift(t);
+    S.owedTotal = r2(S.owed.reduce((s, x) => s + x.remaining, 0));
   } else if (fn === 'setLeft') {
     const b = B(a[0]); if (b && parseFloat(a[1]) >= 0) { b.left = r2(parseFloat(a[1])); b.spent = r2(b.total - b.left); }
   }
@@ -699,7 +713,7 @@ function renderHome() {
   if (S.owed.length) {
     html += `<div class="sechead"><span class="h3">Owed to you</span><span class="sub">${rm(S.owedTotal)}</span></div>` +
       S.owed.map(x => `<div class="row" onclick="openTx('${x.id}')"><div class="ic" style="color:var(--grn)"><i class="ti ti-user"></i></div>
-        <div class="grow"><div class="name">${esc(x.owedName || 'Someone')}</div><div class="sub">${esc(x.merchant)} · ${esc(x.when.split(',')[0])}${x.owedPaid > 0 ? ' · ' + rm(x.owedPaid) + ' paid' : ''}</div></div>
+        <div class="grow"><div class="name">${esc(x.split ? x.split.ppl.filter(p => (p.a - (p.p || 0)) > 0.005).map(p => p.n).join(', ') : x.owedName || 'Someone')}</div><div class="sub">${esc(x.merchant)} · ${esc(x.when.split(',')[0])}${x.owedPaid > 0 ? ' · ' + rm(x.owedPaid) + ' paid' : ''}</div></div>
         <span class="pillo" style="color:var(--grn)">${rm(x.remaining)}</span></div>`).join('');
   }
 
@@ -1817,7 +1831,8 @@ function txRow(t, whenOverride) {
       <span class="pillo" style="color:#6b6a65">${num(t.amount)}</span></div>`;
   }
   let info = t.status === 'hold' ? 'hold, not counted' : t.status === 'totag' ? 'to tag' : (t.tag || '');
-  if (t.owed > 0) info = (t.remaining > 0.005 ? rm(t.remaining) + ' owed' : 'settled ✓') + (t.owedName ? ' · ' + t.owedName : '');
+  if (t.owed > 0) info = t.split ? 'your share ' + rm(t.cost) + (t.remaining > 0.005 ? ' · ' + rm(t.remaining) + ' owed' : ' · settled ✓')
+    : (t.remaining > 0.005 ? rm(t.remaining) + ' owed' : 'settled ✓') + (t.owedName ? ' · ' + t.owedName : '');
   return `<div class="txr" onclick="openTx('${t.id}')"><div class="ic"><i class="ti ${/^Balance (correction|adjustment)$/.test(t.merchant) ? 'ti-adjustments' : TICON[t.tag] || 'ti-tag'}"></i></div>
     <div class="grow"><div class="name">${esc(t.merchant)}</div><div class="sub">${esc(when)}${info && !String(when).endsWith(info) ? ' · ' + esc(info) : ''}${waitTag(t)}</div>${srcTag(t)}</div>
     <span class="pillo" style="${t.amount < 0 ? 'color:var(--grn)' : ''}">${t.amount < 0 ? '+' + num(-t.amount) : '−' + num(t.amount)}</span></div>`;
@@ -2126,8 +2141,9 @@ function paidWithHtml(sel) {
     <span style="width:14px;height:10px;border-radius:3px;background:${cardColour(a)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)"></span>${esc(cardName(a))}</button>`).join('')}
     <button class="chip ${!sel ? 'on' : ''}" data-pw="">Cash / not a card</button></div>`;
 }
-function openTx(id) {
+function openTx(id, full) {
   const t = findTx(id); if (!t) return;
+  if (t.split && !full && t.direction === 'out') return drawSplitView(t);
   if (t.direction === 'in') { cur = { id, t, pick: null }; return drawIn(); }
   if (t.direction === 'cardpay') return drawCardPay(t);
   const owes = t.owed > 0;
@@ -2157,52 +2173,32 @@ function keepTx() {
   const al = document.getElementById('always'); if (al) cur.always = al.checked;
 }
 function drawTx() {
-  const t = cur.t, settledSome = t.owedPaid > 0;
-  const owedBox = cur.owes ? `<div class="callout" style="background:var(--grn-soft);margin-top:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:#6b6a65">Split equally</span>
-        <div class="stepper"><button data-st="-1" aria-label="Fewer people"><i class="ti ti-minus"></i></button><b style="font-weight:500;min-width:70px;text-align:center">${cur.split ? cur.split + ' people' : 'Off'}</b><button data-st="1" aria-label="More people"><i class="ti ti-plus"></i></button></div></div>
-      <div class="lbl">How much they owe you (RM)</div><input type="number" id="owed" step="0.01" inputmode="decimal" value="${esc(cur.owed)}" style="background:#fff">
-      ${cur.split > 1 ? `<div class="sub" style="margin-top:6px;color:var(--grn)">Your share ${rm(r2(cur.amount / cur.split))} counts against ${esc(bname(cur.budget))}</div>` : ''}
-      <div class="lbl">Name (optional)</div><input type="text" id="oname" value="${esc(cur.name)}" placeholder="Hafiz" style="background:#fff">
-      ${settledSome ? `<div class="note" style="color:var(--grn)">${rm(t.owedPaid)} paid back so far · ${rm(t.remaining)} still owed</div>` : ''}
-      ${t.remaining > 0.005 && t.owed > 0 ? `<button class="btn danger" onclick="act('forgetOwed','${t.id}')">They're not paying · count it as my spending</button>` : ''}
-    </div>` : '';
+  const t = cur.t;
   showModal(`${txHeader(t, '')}
     ${cur.hold ? `<div class="note" style="background:var(--acc-soft);padding:12px;border-radius:16px">This looks like the RM 200 pump hold, so it isn't counted. If it's a real charge, save it. If the real fill-up came through separately, delete this.</div>` : ''}
     <div class="lbl">Amount (RM)</div><input type="number" id="txamt" step="0.01" inputmode="decimal" value="${esc(cur.amount)}">
     <div style="display:flex;gap:8px"><div style="flex:1.4"><div class="lbl">Date</div><input type="date" id="dt" value="${esc(cur.date)}" max="${S.todayISO}"></div>
       <div style="flex:1"><div class="lbl">Time</div><input type="time" id="tm" value="${esc(cur.time)}" style="width:100%;padding:13px 14px;border-radius:16px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-size:16px;font-family:inherit"></div></div>
     ${paidWithHtml(cur.acc)}
-    <div class="lbl">Who was this for?</div>
-    <div class="seg"><button class="${cur.owes ? '' : 'on'}" data-ow="0">Just me</button><button class="${cur.owes ? 'on' : ''}" data-ow="1">Someone else owes me</button></div>
-    ${owedBox}
+    ${splitRow(t)}
     <div class="lbl">Deduct from</div><div class="wrapchips">${chipsHtml(S.budgets.map(b => ({ v:b.id, l:b.name })), cur.budget, 'b')}</div>
     <div class="lbl">What was it?</div><div class="wrapchips">${chipsHtml(S.tags.map(x => ({ v:x, l:x })), cur.tag, 't')}</div>
     <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14px;color:#6b6a65">
       <input type="checkbox" id="rem" ${t.merchant === 'Unknown' || /^GRAB/i.test(t.merchant) ? '' : 'checked'} ${t.merchant === 'Unknown' ? 'disabled' : ''}> Always use this budget and tag for ${esc(t.merchant)}</label>
-    ${cur.owes && cur.split > 1 ? `<label style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px;color:#6b6a65"><input type="checkbox" id="always" ${cur.always ? 'checked' : ''}> Always split ${esc(t.merchant)} ${cur.split} ways</label>` : ''}
     <div class="err" id="err"></div>
     <button class="btn acc" onclick="saveTx()">Save</button>
     <button class="btn ghost" onclick="act('deleteTx','${t.id}')">Delete</button>`);
   wire('b', v => { keepTx(); cur.budget = v; drawTx(); });
   wire('t', v => { keepTx(); cur.tag = v; drawTx(); });
   wire('pw', v => { keepTx(); cur.acc = v; drawTx(); });
-  wire('ow', v => { keepTx(); cur.owes = v === '1'; if (cur.owes && !cur.owed) { cur.split = 2; cur.owed = r2(cur.amount / 2); } drawTx(); });
-  wire('st', v => { keepTx(); cur.split = Math.max(0, Math.min(20, (cur.split || 1) + Number(v))); if (cur.split === 1) cur.split = Number(v) > 0 ? 2 : 0;
-    if (cur.split > 1) cur.owed = r2(parseFloat(cur.amount) * (cur.split - 1) / cur.split); drawTx(); });
 }
 function saveTx() {
   keepTx();
   const a = parseFloat(cur.amount), err = document.getElementById('err');
   if (!cur.tag) { err.textContent = 'Pick what it was first.'; return; }
   if (isNaN(a) || a === 0) { err.textContent = 'Enter the amount.'; return; }
-  let owe = { owed: 0, name: '', split: 0 };
-  if (cur.owes) {
-    const o = parseFloat(cur.owed);
-    if (!(o > 0)) { err.textContent = 'Enter how much they owe you.'; return; }
-    if (o > a) { err.textContent = "They can't owe more than the payment."; return; }
-    owe = { owed: o, name: cur.name, split: cur.always ? cur.split : 0 };
-  }
+  if (cur.t.owed > a + 0.005) { err.textContent = 'The amount is less than what others owe you. Edit the split first.'; return; }
+  const owe = null;
   const rem = document.getElementById('rem').checked, c = cur;
   const moved = c.date !== c.t.day || (c.time && c.time !== c.t.hm);
   if (moved && new Date(c.date + 'T' + (c.time || '12:00') + ':00+08:00').getTime() > Date.now() + 5 * 60000) { err.textContent = 'That date and time is in the future.'; return; }
@@ -2213,6 +2209,175 @@ function saveTx() {
   if (!steps.length) return act('saveTx', c.id, c.budget, c.tag, rem, true, a, owe);
   closeModal();
   steps.reduce((p, f) => p.then(f), Promise.resolve()).then(() => act('saveTx', c.id, c.budget, c.tag, rem, true, a, owe)).catch(showErr);
+}
+
+// ---------- Splitting a payment with friends (v5.14) ----------
+// The payment shows only your share; everyone else's share is tracked as owed to you until they pay you back.
+const ME = '\u0001me';
+let SP = null;
+function splitRow(t) {
+  if (t.split) return `<div class="lbl">Split</div><div class="row" style="background:var(--grn-soft);margin:0" onclick="drawSplitView(findTx('${t.id}'))">
+      <div class="ic" style="background:#fff;color:var(--grn)"><i class="ti ti-users"></i></div>
+      <div class="grow"><div class="name">Your share ${rm(t.cost)}</div><div class="sub">${esc(t.split.ppl.map(p => p.n).join(', '))}${t.remaining > 0.005 ? ' · ' + rm(t.remaining) + ' still owed' : ' · all paid back'}</div></div><i class="ti ti-chevron-right g"></i></div>`;
+  const legacy = t.owed > 0 ? `<div class="note" style="color:var(--grn)">${rm(t.remaining)} still owed${t.owedName ? ' · ' + esc(t.owedName) : ''}. Split it to track each person.</div>` : '';
+  return `<div class="lbl">Shared with friends?</div><button class="btn" style="margin:0;background:var(--soft);display:flex;align-items:center;justify-content:center;gap:8px" onclick="keepTx();openSplit('${t.id}')"><i class="ti ti-users"></i>Split this payment</button>${legacy}`;
+}
+function openSplit(id) {
+  const t = findTx(id); if (!t) return;
+  const sp = t.split, total = t.amount;
+  const names = [];
+  const add = n => { if (n && !names.some(x => x.toUpperCase() === n.toUpperCase())) names.push(n); };
+  (sp ? sp.ppl.map(p => p.n) : []).forEach(add);
+  if (!sp && t.owedName && !/^Split \d+ ways$/.test(t.owedName)) t.owedName.split(',').map(x => x.trim()).forEach(add);
+  const legacy = !sp && t.owed > 0 && names.length === 1 ? names[0] : '';
+  (S.splitPeople || []).forEach(add);
+  SP = { id, t, total, mode: sp ? sp.m || 'equal' : 'equal', names, on: {}, amt: {}, pct: {}, adding: false };
+  SP.on[ME] = true;
+  if (sp) {
+    sp.ppl.forEach(p => { SP.on[p.n] = true; SP.amt[p.n] = num0(p.a); SP.pct[p.n] = p.pct ? String(p.pct) : ''; });
+    SP.amt[ME] = num0(r2(total - sp.ppl.reduce((s, p) => s + p.a, 0)));
+    SP.pct[ME] = sp.m === 'pct' ? String(r2(100 - sp.ppl.reduce((s, p) => s + (p.pct || 0), 0))) : '';
+  } else if (legacy) { SP.mode = 'amount'; SP.on[legacy] = true; SP.amt[legacy] = num0(t.owed); SP.amt[ME] = num0(r2(total - t.owed)); }
+  drawSplit();
+}
+const num0 = n => (Math.round(n * 100) / 100).toFixed(2);
+function spIn() { return [ME].concat(SP.names.filter(n => SP.on[n])); }
+// Work out everyone's amount for the current mode
+function spCalc() {
+  const who = spIn(), total = SP.total, out = {};
+  let ok = who.length > 1, note = '';
+  if (SP.mode === 'equal') {
+    const each = Math.floor(total * 100 / who.length) / 100;
+    who.forEach(n => out[n] = each); out[ME] = r2(total - each * (who.length - 1));
+    if (Math.abs(out[ME] - each) > 0.001) note = 'The extra sen goes on your share.';
+  } else if (SP.mode === 'amount') {
+    who.forEach(n => out[n] = r2(parseFloat(SP.amt[n]) || 0));
+    const left = r2(total - who.reduce((s, n) => s + out[n], 0));
+    SP.left = left;
+    if (Math.abs(left) > 0.005) ok = false;
+    if (who.slice(1).some(n => !(out[n] > 0))) ok = false;
+  } else {
+    let sum = 0;
+    who.forEach(n => { const p = parseFloat(SP.pct[n]) || 0; sum += p; out[n] = r2(total * p / 100); });
+    sum = r2(sum); SP.pctSum = sum;
+    if (Math.abs(sum - 100) > 0.01 || who.slice(1).some(n => !(parseFloat(SP.pct[n]) > 0))) ok = false;
+    else out[ME] = r2(total - who.slice(1).reduce((s, n) => s + out[n], 0));
+  }
+  return { who, out, ok, note };
+}
+function spFoot(c) {
+  if (c.who.length < 2) return `<div class="note">Pick who was in on this.</div>`;
+  if (SP.mode === 'amount') {
+    const L = SP.left, gap = c.who.find(n => !(parseFloat(SP.amt[n]) > 0)) || c.who[c.who.length - 1];
+    if (Math.abs(L) <= 0.005) return `<div class="kv" style="margin-top:10px"><span class="g">Adds up to</span><span style="color:var(--grn)">${rm(SP.total)} ✓</span></div>`;
+    if (L < 0) return `<div style="margin-top:10px;background:#fbeaea;border-radius:12px;padding:9px 12px;font-size:13px;color:var(--bad)">${rm(-L)} more than the bill</div>`;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;background:var(--acc-soft);border-radius:12px;padding:9px 12px;font-size:13px">
+      <span style="color:#9a5a17">${rm(L)} still to split</span><span style="color:var(--acc);font-weight:500;cursor:pointer" onclick="spGive()">Give it to ${gap === ME ? 'me' : esc(gap)}</span></div>`;
+  }
+  if (SP.mode === 'pct') { const s = SP.pctSum || 0, d = Math.abs(s - 100) <= 0.01;
+    return `<div class="kv" style="margin-top:10px"><span class="g">Adds up to</span><span style="color:${d ? 'var(--grn)' : 'var(--bad)'}">${s}%${d ? ' ✓' : ' · needs 100%'}</span></div>`; }
+  return c.note ? `<div class="note">${c.note}</div>` : '';
+}
+function spTiles(c) {
+  const mine = c.ok || SP.mode === 'equal' ? c.out[ME] : null;
+  const owed = c.who.slice(1).reduce((s, n) => s + (c.out[n] || 0), 0);
+  return `<div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px"><div class="sub">Your share</div><div style="font-size:15px">${mine === null || c.who.length < 2 ? '–' : rm(mine)}</div></div>
+    <div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px"><div class="sub">Owed to you</div><div style="font-size:15px;color:var(--grn)">${c.who.length < 2 ? '–' : rm(owed)}</div></div>`;
+}
+function drawSplit() {
+  const t = SP.t, c = spCalc();
+  const av = (n, i) => `<div style="width:34px;height:34px;border-radius:50%;background:${i ? 'var(--soft)' : 'var(--acc)'};color:${i ? 'var(--ink)' : '#fff'};display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex-shrink:0">${esc((i ? n : 'You')[0].toUpperCase())}</div>`;
+  const row = (n, i) => {
+    let right;
+    if (SP.mode === 'equal') right = `<span style="font-size:15px">${rm(c.out[n])}</span>`;
+    else if (SP.mode === 'amount') right = `<div style="display:flex;align-items:center;gap:6px"><span class="sub">RM</span><input type="number" inputmode="decimal" step="0.01" data-spa="${i}" value="${esc(SP.amt[n] || '')}" placeholder="0.00" style="width:96px;text-align:right;padding:8px 10px"></div>`;
+    else right = `<div style="display:flex;align-items:center;gap:8px"><span class="sub" id="spx${i}" style="width:70px;text-align:right">${rm(c.out[n] || 0)}</span><input type="number" inputmode="decimal" data-spp="${i}" value="${esc(SP.pct[n] || '')}" placeholder="0" style="width:76px;text-align:right;padding:8px 10px"><span class="sub">%</span></div>`;
+    return `<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f3f2ee">${av(n, i)}<div class="grow" style="min-width:0"><div style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${i ? esc(n) : 'You'}</div><div class="sub">${i ? 'Owes you' : 'Counts in ' + esc(bname(t.budget) || 'your budget')}</div></div>${right}</div>`;
+  };
+  const when = String(t.when || '').split(',')[0];
+  showModal(`<div style="font-size:18px;font-weight:500">Split this payment</div><div class="sub">${esc(t.merchant)} · ${rm(SP.total)} · ${esc(when)}</div>
+    <div class="seg" style="margin-top:12px">${[['equal', 'Equal'], ['amount', 'By amount'], ['pct', 'By %']].map(([v, l]) => `<button class="${v === SP.mode ? 'on' : ''}" data-spm="${v}">${l}</button>`).join('')}</div>
+    <div class="lbl">Who's in</div><div class="wrapchips"><button class="chip on" style="cursor:default">You</button>${SP.names.map((n, i) => `<button class="chip ${SP.on[n] ? 'on' : ''}" data-spn="${i}">${esc(n)}</button>`).join('')}
+      ${SP.adding ? '' : `<button class="chip" style="border:1.5px dashed #d6d4ce;background:none" data-spadd="1">+ Person</button>`}</div>
+    ${SP.adding ? `<div style="display:flex;gap:8px;margin-top:10px"><input type="text" id="spname" placeholder="Name, e.g. Hakim" autocomplete="off" style="flex:1"><button class="btn acc" style="margin:0;width:auto;padding:0 18px" onclick="spAdd()">Add</button></div>` : ''}
+    <div style="margin-top:8px">${c.who.map((n, i) => row(n, i)).join('')}</div>
+    <div id="spfoot">${spFoot(c)}</div>
+    <div style="display:flex;gap:8px;margin-top:14px" id="sptiles">${spTiles(c)}</div>
+    <div class="err" id="err"></div>
+    <button class="btn acc" id="spgo" style="margin-top:12px;${c.ok ? '' : 'opacity:.45'}" onclick="spSave()">Split</button>
+    ${t.split ? `<button class="btn ghost" onclick="act('splitTx','${t.id}','equal',[])">Remove split · it's all mine</button>` : `<button class="btn ghost" onclick="openTx('${t.id}',1)">Back</button>`}`);
+  wire('spm', v => { spSync(); if (v === 'amount' && SP.mode !== 'amount') { const c0 = spCalc(); if (c0.who.length > 1 && (SP.mode === 'equal' || c0.ok)) c0.who.forEach(n => SP.amt[n] = num0(c0.out[n])); }
+    if (v === 'pct' && SP.mode !== 'pct' && !c.who.some(n => SP.pct[n])) { const w = spIn(), e = Math.floor(10000 / w.length) / 100; w.forEach(n => SP.pct[n] = String(e)); SP.pct[ME] = String(r2(100 - e * (w.length - 1))); }
+    SP.mode = v; drawSplit(); });
+  wire('spn', v => { spSync(); const n = SP.names[+v]; SP.on[n] = !SP.on[n]; drawSplit(); });
+  wire('spadd', () => { spSync(); SP.adding = true; drawSplit(); const el = document.getElementById('spname'); if (el) { el.focus(); el.onkeydown = e => { if (e.key === 'Enter') spAdd(); }; } });
+  document.querySelectorAll('#modal [data-spa],#modal [data-spp]').forEach(el => el.oninput = () => { spSync(); spRefresh(); });
+}
+// Read what's typed without redrawing (so the keyboard stays open)
+function spSync() {
+  const who = spIn();
+  document.querySelectorAll('#modal [data-spa]').forEach(el => SP.amt[who[+el.dataset.spa]] = el.value);
+  document.querySelectorAll('#modal [data-spp]').forEach(el => SP.pct[who[+el.dataset.spp]] = el.value);
+}
+function spRefresh() {
+  const c = spCalc();
+  document.getElementById('spfoot').innerHTML = spFoot(c);
+  document.getElementById('sptiles').innerHTML = spTiles(c);
+  document.getElementById('spgo').style.opacity = c.ok ? '' : '.45';
+  if (SP.mode === 'pct') c.who.forEach((n, i) => { const el = document.getElementById('spx' + i); if (el) el.textContent = rm(c.out[n] || 0); });
+}
+function spGive() {
+  spSync(); const c = spCalc(), L = SP.left; if (!(L > 0)) return;
+  const n = c.who.find(x => !(parseFloat(SP.amt[x]) > 0)) || c.who[c.who.length - 1];
+  SP.amt[n] = num0(r2((parseFloat(SP.amt[n]) || 0) + L)); drawSplit();
+}
+function spAdd() {
+  const el = document.getElementById('spname'), n = (el ? el.value : '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!n) { SP.adding = false; return drawSplit(); }
+  let have = SP.names.find(x => x.toUpperCase() === n.toUpperCase());
+  if (!have) { SP.names.push(n); have = n; }
+  SP.on[have] = true; SP.adding = false; drawSplit();
+}
+function spSave() {
+  spSync(); const c = spCalc(), err = document.getElementById('err');
+  if (c.who.length < 2) { err.textContent = 'Pick who was in on this.'; return; }
+  if (!c.ok) { err.textContent = SP.mode === 'pct' ? 'The percentages need to add up to 100%.' : 'The shares need to add up to ' + rm(SP.total) + '.'; return; }
+  const ppl = c.who.slice(1).map(n => ({ n, a: c.out[n], pct: SP.mode === 'pct' ? parseFloat(SP.pct[n]) || 0 : 0 }));
+  const id = SP.id;
+  closeModal();
+  call('splitTx', id, SP.mode, ppl).then(st => { S = st; CAL = null; renderAll(); const t = findTx(id); if (t) drawSplitView(t); }).catch(showErr);
+}
+// After splitting: your share, and who still owes you
+function drawSplitView(t) {
+  const sp = t.split; if (!sp) return openTx(t.id, 1);
+  const left = p => r2(p.a - (p.p || 0));
+  const unpaid = sp.ppl.filter(p => left(p) > 0.005);
+  const how = sp.m === 'pct' ? 'split by %' : sp.m === 'amount' ? 'split by amount' : 'split equally with ' + sp.ppl.length;
+  const row = (p, i) => { const done = left(p) <= 0.005;
+    const sub = done ? (p.by === 'mark' || !p.via ? 'Paid back · ticked by you' : 'Paid back · ' + esc(p.via))
+      : (p.p > 0 ? rm(p.p) + ' paid · ' + rm(left(p)) + ' to go' : 'Not yet · tap when they pay');
+    return `<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f3f2ee;cursor:pointer" data-spk="${i}">
+      <div style="width:34px;height:34px;border-radius:50%;background:${done ? 'var(--grn-soft)' : 'var(--soft)'};color:${done ? 'var(--grn)' : 'var(--ink)'};display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex-shrink:0">${done ? '<i class="ti ti-check"></i>' : esc(p.n[0].toUpperCase())}</div>
+      <div class="grow"><div style="font-size:14px">${esc(p.n)}</div><div class="sub">${sub}</div></div>
+      <span style="font-size:15px;${done ? 'color:var(--grn)' : ''}">${rm(p.a)}</span></div>`; };
+  showModal(`<div style="font-size:18px;font-weight:500">${esc(t.merchant)}</div><div class="sub">${esc(t.when)}${t.budget ? ' · ' + esc(bname(t.budget)) : ''}${waitTag(t)}</div>
+    <div style="font-size:34px;letter-spacing:-1px;margin:10px 0 2px">${rm(t.cost)}</div><div class="sub">your share of ${rm(t.amount)} · ${how}</div>
+    <div class="lbl">Owed to you</div>${sp.ppl.map(row).join('')}
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="margin:0;padding:11px;background:var(--soft);font-size:14px" onclick="openSplit('${t.id}')">Edit split</button>
+      ${unpaid.length ? `<button class="btn" style="margin:0;padding:11px;background:var(--soft);font-size:14px" onclick="spRemind('${t.id}')"><i class="ti ti-brand-whatsapp" style="margin-right:4px"></i>Remind${unpaid.length === 1 ? ' ' + esc(unpaid[0].n) : ''}</button>` : ''}</div>
+    <button class="btn ghost" onclick="openTx('${t.id}',1)">Edit payment details</button>
+    ${unpaid.length ? `<button class="btn ghost" style="color:var(--bad);margin-top:0" onclick="act('forgetOwed','${t.id}')">They're not paying · count it as my spending</button>` : ''}`);
+  wire('spk', v => { const p = sp.ppl[+v]; const paid = left(p) > 0.005;
+    act('markSplitPaid', t.id, p.n, paid).then(() => { const n = findTx(t.id); if (n && n.split) drawSplitView(n); }); });
+}
+function spRemind(id) {
+  const t = findTx(id); if (!t || !t.split) return;
+  const un = t.split.ppl.filter(p => r2(p.a - (p.p || 0)) > 0.005), day = String(t.when || '').split(',')[0];
+  const msg = un.length === 1
+    ? `Hi ${un[0].n}, your share for ${t.merchant} (${day}) is ${rm(r2(un[0].a - (un[0].p || 0)))}. Thanks!`
+    : `Hi all, shares for ${t.merchant} (${day}): ` + un.map(p => `${p.n} ${rm(r2(p.a - (p.p || 0)))}`).join(', ') + '. Thanks!';
+  const sl = String.fromCharCode(47);
+  window.open('https:' + sl + sl + 'wa.me' + sl + '?text=' + encodeURIComponent(msg), '_blank');
 }
 
 function drawIn() {
