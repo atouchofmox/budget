@@ -1459,11 +1459,16 @@ function buildWallet() {
   deck.style.visibility = 'hidden';
   W = { el, cards, p: 0, n, i };
   setP(0, false);
-  // drag up from the top of the list to fold it back
-  let y0 = null, p0 = 1;
-  const st = y => { y0 = el.scrollTop <= 0 && W && W.p > 0.9 ? y : null; p0 = 1; };
-  const mv = (y, e) => { if (y0 === null) return; const up = y0 - y; if (up > 8) { if (e && e.cancelable) e.preventDefault(); setP(Math.max(0, 1 - up / 320), false); } };
-  const en = () => { if (y0 === null) return; y0 = null; settle(W.p > 0.65); };
+  // pull down from the very top of the list to fold it back; swiping up just scrolls
+  let y0 = null, p0 = 1, pulling = false;
+  const st = y => { y0 = el.scrollTop <= 0 && W && W.p > 0.9 ? y : null; p0 = 1; pulling = false; };
+  const mv = (y, e) => {
+    if (y0 === null) return;
+    const down = y - y0;
+    if (!pulling && down < -6) { y0 = null; return; }            // going up: it's a scroll, leave it alone
+    if (down > 12 && el.scrollTop <= 0) { pulling = true; if (e && e.cancelable) e.preventDefault(); setP(Math.max(0, 1 - (down - 12) / 320), false); }
+  };
+  const en = () => { if (y0 === null) return; y0 = null; if (pulling) settle(W.p > 0.65); pulling = false; };
   el.addEventListener('touchstart', e => st(e.touches[0].clientY), { passive: true });
   el.addEventListener('touchmove', e => mv(e.touches[0].clientY, e), { passive: false });
   el.addEventListener('touchend', en);
