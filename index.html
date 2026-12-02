@@ -352,6 +352,10 @@ function cardPattern(p, bg) {
   return `<svg style="position:absolute;inset:0" viewBox="0 0 270 170"><g transform="translate(205,70) scale(1.05,.95)">${e}</g></svg>`;
 }
 /** A flat card for one payment method. Credit: "You used" + statement/due. Debit and accounts: "You have". */
+// ---------- Your own picture of a card (kept only on this phone) ----------
+function cardImg(key) { try { return key ? localStorage.getItem('cardImg:' + key) : null; } catch (e) { return null; } }
+function setCardImg(key, url) { try { if (url) localStorage.setItem('cardImg:' + key, url); else localStorage.removeItem('cardImg:' + key); return true; } catch (e) { return false; } }
+const IMGSH = '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,0) 38%,rgba(0,0,0,0) 62%,rgba(0,0,0,.45) 100%)"></div>';
 function cardHtml(a, opts) {
   opts = opts || {};
   const bg = opts.colour || cardColour(a), ink = lum(bg) > 0.55 ? '#1c1a17' : '#f4efe6';
@@ -368,8 +372,9 @@ function cardHtml(a, opts) {
   } else {
     right = `<b style="font-size:13px">Not budgeted</b>`;
   }
-  return `<div class="pcard" style="background:${bg}" ${opts.click ? `onclick="${opts.click}"` : ''}>${cardPattern(opts.pattern || a.pattern, bg)}
-    <div class="in" style="color:${ink}"><div class="nm">${esc(name)}</div><div class="bk">${bankLine}</div>
+  const img = opts.img !== undefined ? opts.img : cardImg(a.key);
+  return `<div class="pcard" style="background:${img ? `url('${img}') center/cover` : bg}" ${opts.click ? `onclick="${opts.click}"` : ''}>${img ? IMGSH : cardPattern(opts.pattern || a.pattern, bg)}
+    <div class="in" style="color:${img ? '#fff;text-shadow:0 1px 3px rgba(0,0,0,.5)' : ink}"><div class="nm">${esc(name)}</div><div class="bk">${bankLine}</div>
       ${a.last4 ? `<div class="num">•••• •••• •••• ${esc(a.last4)}</div>` : ''}
       <div class="lab">${left}</div><div class="amt">${right}</div></div></div>`;
 }
@@ -567,13 +572,20 @@ window.addEventListener('online', () => { if (QUEUE.length) flush(); else load()
 window.addEventListener('offline', () => setOff(true));
 
 function act(fn, ...args) { closeModal(); return call(fn, ...args).then(st => { S = st; CAL = null; renderAll(); }).catch(showErr); }
+// Opening the app with ?add (the "Add payment" shortcut, or a back tap) goes straight to adding a payment
+function deepLink() {
+  if (window._dl || !S || !/[?&]add(=|&|$)/.test(location.search)) return;
+  window._dl = 1;
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  setTimeout(() => { try { openAdd(); } catch (e) {} }, 350);
+}
 function load() {
   if (window.NO_BOOT) return Promise.resolve();
   // show the copy saved on this phone straight away, then ask Google for fresh numbers
-  if (!S) { const c = lsGet('budgetState', null); if (c && c.S && c.S.budgets) { S = c.S; SAVED_AT = c.at || 0; renderAll(); window.BOOT_OK = true; } }
+  if (!S) { const c = lsGet('budgetState', null); if (c && c.S && c.S.budgets) { S = c.S; SAVED_AT = c.at || 0; renderAll(); window.BOOT_OK = true; deepLink(); } }
   if (QUEUE.length && navigator.onLine !== false) return flush();
   const slow = setTimeout(() => { if (!S) document.getElementById('homeBody').innerHTML = '<div class="empty">Still waiting for Google… it can be slow right after a new version.<br><br><button onclick="location.reload()" style="padding:10px 18px;border-radius:12px;border:0;background:#121110;color:#fff;font-weight:600">Try again</button></div>'; }, 15000);
-  return call('getState').then(st => { clearTimeout(slow); if (!st) throw new Error('the server sent nothing back'); renderAll(); window.BOOT_OK = true; if (window.BUDGET_API) call('getCycle', 0).catch(() => {}); })
+  return call('getState').then(st => { clearTimeout(slow); if (!st) throw new Error('the server sent nothing back'); renderAll(); window.BOOT_OK = true; deepLink(); if (window.BUDGET_API) call('getCycle', 0).catch(() => {}); })
     .catch(e => { clearTimeout(slow); if (netErr(e) && S) { renderAll(); return; } if (netErr(e)) { window.BOOT_OK = true; document.getElementById('homeBody').innerHTML = '<div class="empty">You\'re offline. Connect once so Budget can save your numbers on this phone.</div>'; return; } showErr(e); });
 }
 function showErr(e) { window.BOOT_OK = true; document.getElementById('homeBody').innerHTML = `<div class="empty">Couldn't load: ${esc(e.message || e)}. Pull down to refresh.</div>`; try { go('home'); } catch (x) {} }
@@ -1269,6 +1281,11 @@ function deckFace(a) {
   const bg = cardColour(a), ink = lum(bg) > 0.55 ? '#1c1a17' : '#f4efe6', credit = a.type === 'credit', has = a.have !== null && a.have !== undefined;
   const amt = credit ? rm(a.used || 0) : has ? rm(a.have) : '';
   const sub = credit ? (a.dueISO ? 'used · due ' + a.dueLabel : 'used') : has ? 'you have' : 'not budgeted';
+  const img = cardImg(a.key);
+  if (img) return `<div class="dface" style="background:url('${img}') center/cover;color:#fff;padding:0">
+    <div style="position:relative;background:rgba(16,15,14,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:12px 18px 10px">
+    <div class="r1"><span>${esc(cardName(a))}</span><span class="wl">${a.last4 ? '•••• ' + esc(a.last4) : ''}</span><span class="wa">${amt}</span></div>
+    <div class="r2"><span>${esc(a.bank)} ${esc((TYPENAME[a.type] || '').toLowerCase())}</span><span class="wa">${esc(sub)}</span></div></div></div>`;
   return `<div class="dface" style="background:${bg};color:${ink}">${cardPattern(a.pattern, bg)}
     <div class="r1"><span>${esc(cardName(a))}</span><span class="wl">${a.last4 ? '•••• ' + esc(a.last4) : ''}</span><span class="wa">${amt}</span></div>
     <div class="r2"><span>${esc(a.bank)} ${esc((TYPENAME[a.type] || '').toLowerCase())}</span><span class="wa">${esc(sub)}</span></div></div>`;
@@ -1433,7 +1450,7 @@ function setP(p, animate) {
   W.el.querySelector('.whead').style.opacity = Math.max(0, (p - 0.5) * 2);
   W.el.querySelector('.wadd').style.opacity = Math.max(0, (p - 0.7) * 3.3);
   W.cards.forEach(c => {
-    const f = c.from, t = c.to, e = c.el, q = Math.max(0, Math.min(1, ease * 1.25 - c.j * 0.06));
+    const st = Math.min(0.06, 0.4 / Math.max(1, W.n - 1)), f = c.from, t = c.to, e = c.el, q = Math.max(0, Math.min(1, (ease - c.j * st) / (1 - (W.n - 1) * st)));
     e.style.transition = tr;
     e.style.left = lerp(f.x, t.x, q) + 'px'; e.style.top = lerp(f.y, t.y, q) + 'px';
     e.style.width = lerp(f.w, t.w, q) + 'px'; e.style.height = lerp(f.h, t.h, q) + 'px';
@@ -2321,7 +2338,7 @@ function openAccount(key) {
   const a = isNew ? { key: '', label: '', bank: 'Maybank', type: 'debit', last4: '', used: 0, have: null, pattern: 'lines' } : S.accounts.find(x => x.key === key); if (!a) return;
   cur = { key, isNew, budget: a.budget || '', name: isNew ? '' : cardName(a), colour: isNew ? CARD_COLOURS[S.accounts.length % 6] : cardColour(a), pattern: a.pattern || 'lines',
     type: a.type, sd: a.statementDay || '', dd: a.dueDay || '', bank: a.bank, last4: a.last4 || '' };
-  const keep = () => { if (val('alab') !== null) cur.name = val('alab'); if (val('asd') !== null) cur.sd = val('asd'); if (val('add') !== null) cur.dd = val('add'); if (val('al4') !== null) cur.last4 = val('al4'); };
+  const keep = window.keepAcc = () => { if (val('alab') !== null) cur.name = val('alab'); if (val('asd') !== null) cur.sd = val('asd'); if (val('add') !== null) cur.dd = val('add'); if (val('al4') !== null) cur.last4 = val('al4'); };
   const days = sel => '<option value="">—</option>' + Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${String(d) === String(sel) ? 'selected' : ''}>${ordinal(d)}</option>`).join('');
   const selStyle = 'width:100%;font-family:inherit;font-size:15px;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--soft);color:var(--ink)';
   const draw = () => {
@@ -2336,6 +2353,12 @@ function openAccount(key) {
         <label class="sw" style="display:flex;align-items:center;justify-content:center;background:var(--soft);position:relative" aria-label="Any colour"><i class="ti ti-plus" style="font-size:15px"></i>
           <input type="color" id="acol" value="${esc(c.colour)}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label></div>
       <div class="lbl">Pattern</div><div class="seg">${[['lines','Line art'],['dots','Dots'],['plain','Plain']].map(([v, l]) => `<button class="${c.pattern === v ? 'on' : ''}" data-pt="${v}">${l}</button>`).join('')}</div>
+      <div class="lbl">Card picture <span class="g">(only on this phone)</span></div>
+      ${c.isNew ? '<div class="sub">Save the card first, then add its picture.</div>' : `<div style="display:flex;gap:8px">
+        <label class="btn ghost" style="margin:0;flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:11px;background:var(--soft);font-size:14px;cursor:pointer"><i class="ti ti-photo"></i>${cardImg(c.key) ? 'Change picture' : 'Add a picture'}
+          <input type="file" accept="image/*" style="display:none" onchange="if(this.files[0]){keepAcc();openCropper(this.files[0],'${esc(c.key)}')}"></label>
+        ${cardImg(c.key) ? `<button class="btn" style="margin:0;flex:0 0 auto;padding:11px 16px;background:var(--soft);font-size:14px" onclick="keepAcc();setCardImg('${esc(c.key)}',null);ACCDRAW()">Remove</button>` : ''}</div>
+        <div class="sub" style="margin-top:6px">Use the front of the card or the bank's product image. Never the back.</div>`}
       <div class="lbl">Pays for</div><div class="wrapchips">${chipsHtml(S.budgets.filter(b => b.kind !== 'none').map(b => ({ v:b.id, l:b.name })).concat([{ v:'none', l:'Not budgeted' }]), c.budget, 'b')}</div>
       ${c.type === 'credit' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div><div class="lbl">Statement day</div><select id="asd" style="${selStyle}">${days(c.sd)}</select></div>
@@ -2350,7 +2373,66 @@ function openAccount(key) {
     wire('bk', v => { keep(); cur.bank = v; draw(); });
     const cp = document.getElementById('acol'); cp.onchange = () => { keep(); cur.colour = cp.value; draw(); };
   };
+  window.ACCDRAW = draw;
   draw();
+}
+// Crop a card picture to the card's shape, and blur the number before it's saved
+let CROP = null;
+function openCropper(file, key) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      CROP = { im: im, key: key, z: 1, x: 0, y: 0, hide: true, band: 62, ok: false };
+      const ov = document.createElement('div'); ov.id = 'cropov';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:3000;background:#121110;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;color:#fff';
+      ov.innerHTML = `<div style="font-size:17px;font-weight:500;margin-bottom:4px">Fit the card in the frame</div><div style="font-size:12.5px;opacity:.7;margin-bottom:14px">Drag to move · slider to zoom</div>
+        <canvas id="cropc" width="640" height="404" style="width:320px;height:202px;border-radius:14px;touch-action:none;background:#333"></canvas>
+        <div style="width:320px;margin-top:14px;font-size:13px"><div style="display:flex;align-items:center;gap:10px"><i class="ti ti-zoom-in"></i><input type="range" id="cz" min="1" max="3" step="0.01" value="1" style="flex:1"></div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="chide" checked> Blur the card number strip</label>
+          <div id="cbandrow" style="display:flex;align-items:center;gap:10px;margin-top:8px;opacity:.9"><span style="white-space:nowrap">Strip height</span><input type="range" id="cband" min="10" max="90" value="62" style="flex:1"></div>
+          <label style="display:flex;align-items:flex-start;gap:8px;margin-top:14px"><input type="checkbox" id="cok" style="margin-top:2px"> The full card number isn't readable in this picture</label>
+          <div id="cerr" style="color:#ff8a8a;min-height:18px;margin-top:6px"></div>
+          <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" style="margin:0;background:rgba(255,255,255,.12);color:#fff" onclick="closeCropper()">Cancel</button><button class="btn acc" style="margin:0" onclick="saveCrop()">Use picture</button></div></div>`;
+      document.body.appendChild(ov);
+      const cv = document.getElementById('cropc');
+      let drag = null;
+      cv.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, ox: CROP.x, oy: CROP.y }; cv.setPointerCapture(e.pointerId); };
+      cv.onpointermove = e => { if (!drag) return; CROP.x = drag.ox + (e.clientX - drag.x) * 2; CROP.y = drag.oy + (e.clientY - drag.y) * 2; drawCrop(); };
+      cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+      document.getElementById('cz').oninput = e => { CROP.z = +e.target.value; drawCrop(); };
+      document.getElementById('chide').onchange = e => { CROP.hide = e.target.checked; document.getElementById('cbandrow').style.opacity = CROP.hide ? .9 : .3; drawCrop(); };
+      document.getElementById('cband').oninput = e => { CROP.band = +e.target.value; drawCrop(); };
+      drawCrop();
+    };
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+function drawCrop(forSave) {
+  const cv = document.getElementById('cropc'); if (!cv || !CROP) return;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, im = CROP.im;
+  const sc = Math.max(W / im.width, H / im.height) * CROP.z, dw = im.width * sc, dh = im.height * sc;
+  const mx = Math.max(0, (dw - W) / 2), my = Math.max(0, (dh - H) / 2);
+  CROP.x = Math.max(-mx, Math.min(mx, CROP.x)); CROP.y = Math.max(-my, Math.min(my, CROP.y));
+  const dx = (W - dw) / 2 + CROP.x, dy = (H - dh) / 2 + CROP.y;
+  g.clearRect(0, 0, W, H); g.filter = 'none'; g.drawImage(im, dx, dy, dw, dh);
+  if (CROP.hide) {
+    const bh = H * 0.26, by = H * CROP.band / 100 - bh / 2;
+    g.save(); g.beginPath(); g.rect(0, by, W, bh); g.clip(); g.filter = 'blur(14px)'; g.drawImage(im, dx, dy, dw, dh); g.filter = 'none';
+    g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, by, W, bh); g.restore();
+    if (!forSave) { g.strokeStyle = 'rgba(255,255,255,.6)'; g.setLineDash([8, 6]); g.lineWidth = 2; g.strokeRect(2, by, W - 4, bh); g.setLineDash([]); }
+  }
+}
+function closeCropper() { const o = document.getElementById('cropov'); if (o) o.remove(); CROP = null; }
+function saveCrop() {
+  if (!document.getElementById('cok').checked) { document.getElementById('cerr').textContent = 'Blur or crop out the card number first, then tick the box.'; return; }
+  drawCrop(true);
+  const url = document.getElementById('cropc').toDataURL('image/jpeg', 0.82), key = CROP.key;
+  if (!setCardImg(key, url)) { document.getElementById('cerr').textContent = "The phone's storage for the app is full. Remove another card's picture first."; return; }
+  closeCropper();
+  try { ACCDRAW(); } catch (e) {}
+  try { renderAll(); } catch (e) {}
 }
 function saveAccountEd() {
   const c = cur;
