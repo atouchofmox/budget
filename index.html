@@ -224,7 +224,7 @@
   .bmode button { flex:1; border:0; background:none; padding:9px; border-radius:999px; font-size:13.5px; color:#77756f; cursor:pointer; }
   .bmode button.on { background:#121110; color:#fff; font-weight:500; }
   .dsum { background:var(--soft); border-radius:20px; padding:14px 14px 12px; }
-  .dpk { border:0; background:#fff; border-radius:999px; padding:6px 11px; font-size:12.5px; color:var(--grn); cursor:pointer; }
+  .dpk { border:0; background:#fff; border-radius:999px; padding:6px 11px; font-size:12.5px; color:var(--grn); cursor:pointer; white-space:nowrap; }
   .dpk b { font-weight:600; } .dpk.ov { color:var(--bad); }
   .dpk.on { background:var(--grn); color:#fff; } .dpk.ov.on { background:var(--bad); }
   .dstrip { display:flex; gap:3px; margin-top:12px; }
@@ -1001,8 +1001,8 @@ const budInk = c => lum(c) < 0.2 ? '#ffffff' : c;
 function budLine(b) {
   if (b.left < 0) return `Over by ${rm(-b.left)}`;
   if (b.id === 'toll' && b.coveredBy > 0) return `Top up ${rm(b.coveredBy)} from petrol`;
-  if (b.total > 0 && b.left >= b.total) return `Untouched · ${rm(b.daily)} a ${b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : 'day'}`;
-  return `${rm(b.daily)} a ${b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : 'day'} · ${b.daysLeft} left`;
+  if (b.total > 0 && b.left >= b.total) return `Untouched · ${rm(b.daily)} a ${unitOf(b)}`;
+  return `${rm(b.daily)} a ${unitOf(b)} · ${b.daysLeft} left`;
 }
 function chipRing(p, c) {
   return `<svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="4"/>
@@ -1172,7 +1172,7 @@ function homeLabel(a) {
     const mine = S.budgets.filter(b => b.kind !== 'none' && (b.accounts || []).indexOf(a.key) >= 0);
     if (a.have !== null && a.have !== undefined) { label = 'You have'; val = a.have; }
     else { label = 'Spent this cycle'; val = S.all.filter(t => t.account === a.key && t.direction === 'out' && t.status !== 'hold').reduce((x, t) => x + t.cost, 0); }
-    if (mine.length === 1) { const b = mine[0]; pill = `${esc(b.name)} · ${rm(b.daily)} a ${b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : 'day'}`; }
+    if (mine.length === 1) { const b = mine[0]; pill = `${esc(b.name)} · ${rm(b.daily)} a ${unitOf(b)}`; }
     else if (mine.length > 1) pill = mine.slice(0, 3).map(b => `${esc(b.name)} ${num(b.left)}`).join(' · ');
     else pill = a.budget && a.budget !== 'none' ? esc(bname(a.budget)) : 'Not budgeted';
     btns = [['ti-adjustments', 'Correct', mine.length === 1 ? `openCorrect('${mine[0].id}')` : `go('set')`]];
@@ -1421,7 +1421,7 @@ function renderBudget() {
     if (b.carry) extra += `<div class="kv"><span class="g">Rolled over from last month</span><span>${b.carry > 0 ? '+' : '−'}${rm(Math.abs(b.carry))}</span></div>`;
     if (b.covering > 0) extra += `<div class="kv"><span class="g">Toll overflow</span><span>${rm(b.covering)}</span></div>`;
     if (b.coveredBy > 0) extra += `<div class="kv"><span class="g">Covered by petrol</span><span>${rm(b.coveredBy)}</span></div>`;
-    extra += `<div class="kv"><span class="g">Per ${b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : 'day'} from now</span><span>${rm(b.daily)} · ${b.daysLeft} left</span></div>`;
+    extra += `<div class="kv"><span class="g">Per ${unitOf(b)} from now</span><span>${rm(b.daily)} · ${b.daysLeft} left</span></div>`;
     if (b.kind === 'pocket') extra += `<div class="kv"><span class="g">Ryt pocket should be</span><span>${rm(Math.max(0, b.left))}</span></div>`;
     if (b.kind === 'card') extra += `<div class="kv"><span class="g">Pay the cards from the pocket</span><span>${rm(b.spent)}</span></div>`;
     b.cardPay.forEach(c => extra += `<div class="kv"><span class="g">Pay ${esc(c.label)}</span><span>${rm(c.amount)}</span></div>`);
@@ -1438,7 +1438,7 @@ function renderBudget() {
       <div style="margin:4px 0 14px">${extra}</div>
     </div>
     <div class="sheet" style="min-height:40vh">
-      ${isOut ? '' : `<div class="bmode"><button class="${budgetMode === 'list' ? 'on' : ''}" onclick="budgetMode='list';renderBudget()">Transactions</button><button class="${budgetMode === 'day' ? 'on' : ''}" onclick="budgetMode='day';renderBudget()">By day</button></div>`}
+      ${isOut ? '' : `<div class="bmode"><button class="${budgetMode === 'list' ? 'on' : ''}" onclick="budgetMode='list';renderBudget()">Transactions</button><button class="${budgetMode === 'day' ? 'on' : ''}" onclick="budgetMode='day';renderBudget()">By ${b.days === 'week' ? 'week' : 'day'}</button></div>`}
       ${!isOut && budgetMode === 'day' ? byDay(b, items) : `
       <div class="chips">${tags.map(x => `<button class="chip ${x === budgetTag ? 'on' : ''}" onclick="budgetTag='${esc(x)}';renderBudget()">${esc(x)}</button>`).join('')}</div>
       <div class="sechead" style="margin-top:16px"><span class="h3">Transactions</span><span class="sub">${shown.length} item${shown.length === 1 ? '' : 's'}</span></div>
@@ -1446,6 +1446,13 @@ function renderBudget() {
     </div>`;
 }
 // ---------- A budget's spending day by day, against its daily amount ----------
+function weekLabel(x) {
+  const thisMon = (() => { const t = new Date(S.todayISO + 'T12:00:00Z'), w = (t.getUTCDay() + 6) % 7; return new Date(t.getTime() - w * 864e5).toISOString().slice(0, 10); })();
+  if (x.d === thisMon) return 'This week';
+  if (x.d === new Date(new Date(thisMon + 'T12:00:00Z').getTime() - 7 * 864e5).toISOString().slice(0, 10)) return 'Last week';
+  const f = iso => { const d = new Date(iso + 'T12:00:00Z'); return d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]; };
+  return f(x.days[0]) + ' – ' + f(x.days[x.days.length - 1]);
+}
 function dayLabel(iso) {
   if (iso === S.todayISO) return 'Today';
   const y = new Date(new Date(S.todayISO + 'T12:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
@@ -1459,6 +1466,18 @@ function budgetDays(b, items) {
   const per = r2(b.total / Math.max(1, all.filter(on).length));
   const byDay = {};
   items.filter(t => t.status !== 'hold').forEach(t => (byDay[t.day] = byDay[t.day] || []).push(t));
+  if (b.days === 'week') {
+    // one row per Monday-to-Sunday week; a part week at either end gets its share of the budget
+    const mon = iso => { const t = new Date(iso + 'T12:00:00Z'), w = (t.getUTCDay() + 6) % 7; return new Date(t.getTime() - w * 864e5).toISOString().slice(0, 10); };
+    const wk = {}; all.forEach(d => (wk[mon(d)] = wk[mon(d)] || []).push(d));
+    const perDay = b.total / all.length;
+    const list = Object.keys(wk).sort().filter(m => wk[m][0] <= S.todayISO).reverse().map(m => {
+      const ds = wk[m], tx = [].concat(...ds.map(d => byDay[d] || [])).sort((x, y) => (x.day + (x.hm || '')) < (y.day + (y.hm || '')) ? -1 : 1);
+      const spent = r2(tx.reduce((a, t) => a + (t.cost || 0), 0)), allow = r2(perDay * ds.length);
+      return { d: m, days: ds, tx: tx, spent: spent, allow: allow, off: false, over: spent > allow + 0.005 };
+    });
+    return { per: r2(perDay * 7), list: list };
+  }
   const list = all.filter(d => d <= S.todayISO && (on(d) || byDay[d])).reverse().map(d => {
     const tx = (byDay[d] || []).slice().sort((x, y) => (x.hm || '') < (y.hm || '') ? -1 : 1);
     const spent = r2(tx.reduce((a, t) => a + (t.cost || 0), 0)), allow = on(d) ? per : 0;
@@ -1473,15 +1492,15 @@ function miniRing(p, col, size) {
 }
 function byDay(b, items) {
   const D = budgetDays(b, items), days = D.list.filter(x => !x.off || x.tx.length);
-  if (!days.length) return '<div class="empty" style="margin-top:16px">No days yet this cycle.</div>';
+  if (!days.length) return '<div class="empty" style="margin-top:16px">Nothing yet this cycle.</div>';
   const scored = days.filter(x => !x.off), under = scored.filter(x => !x.over).length, over = scored.length - under;
   const shown = days.filter(x => dayPick === 'all' || (dayPick === 'over' ? x.over && !x.off : !x.over && !x.off));
   const strip = scored.slice().reverse().map(x => `<i class="${x.over ? 'ov' : ''} ${dayPick !== 'all' && (dayPick === 'over') !== x.over ? 'dim' : ''}"></i>`).join('');
-  const per = b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : 'day';
+  const per = unitOf(b);
   const pick = v => `dayPick=dayPick==='${v}'?'all':'${v}';dayOpen=null;renderBudget()`;
   return `<div class="dsum">
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
-        <div><div class="h3">${rm(D.per)} a ${per}</div><div class="sub">${scored.length} ${per}s so far this cycle</div></div>
+        <div><div class="h3">${rm(D.per)} a ${per}</div><div class="sub">${scored.length} ${per}${scored.length === 1 ? '' : 's'} so far this cycle</div></div>
         <div style="display:flex;gap:6px"><button class="dpk ${dayPick === 'under' ? 'on' : ''}" onclick="${pick('under')}"><b>${under}</b> under</button><button class="dpk ov ${dayPick === 'over' ? 'on' : ''}" onclick="${pick('over')}"><b>${over}</b> over</button></div></div>
       <div class="dstrip">${strip}</div></div>
     <div style="margin-top:6px">${shown.length ? shown.map(x => dayRow(b, x)).join('') : '<div class="empty">No days like that yet.</div>'}</div>`;
@@ -1499,13 +1518,14 @@ function dayRow(b, x) {
     const ord = ['1st','2nd','3rd'];
     body = `<div class="dopen">${n && !x.off ? `<div class="dshare">${segs}<u style="left:${(x.allow / full * 100).toFixed(1)}%"></u></div>
       <div style="display:flex;justify-content:space-between" class="sub"><span>${n} payment${n === 1 ? '' : 's'}, in order</span><span>${rm(x.allow)} mark</span></div>` : ''}
-      ${tip ? `<div class="dtip"><i class="ti ti-alert-circle"></i><span>Went over at <b>${esc(tip.t.merchant)}</b>${n > 1 ? ', the ' + (ord[tip.i] || (tip.i + 1) + 'th') + ' payment' : ''}</span></div>` : ''}
-      ${n ? x.tx.slice().reverse().map(t => txRow(t, t.time)).join('') : '<div class="sub" style="padding:8px 0 4px">Nothing spent</div>'}</div>`;
+      ${tip ? `<div class="dtip"><i class="ti ti-alert-circle"></i><span>Went over at <b>${esc(tip.t.merchant)}</b>${b.days === 'week' ? ' on ' + dayLabel(tip.t.day).replace(/^(Today|Yesterday)$/, m => m.toLowerCase()) : n > 1 ? ', the ' + (ord[tip.i] || (tip.i + 1) + 'th') + ' payment' : ''}</span></div>` : ''}
+      ${n ? x.tx.slice().reverse().map(t => txRow(t, b.days === 'week' ? dayLabel(t.day).replace(/^(\w{3}) .*/, '$1') + ', ' + t.time : t.time)).join('') : '<div class="sub" style="padding:8px 0 4px">Nothing spent</div>'}</div>`;
   }
   return `<div class="drow ${open ? 'open' : ''}" onclick="dayOpen=dayOpen==='${x.d}'?null:'${x.d}';renderBudget()">${ring}
-      <div class="grow"><div class="name">${dayLabel(x.d)}</div><div class="sub">${n ? n + ' payment' + (n === 1 ? '' : 's') + ' · ' + rm(x.spent) : 'Nothing spent'}</div></div>
+      <div class="grow"><div class="name">${b.days === 'week' ? weekLabel(x) : dayLabel(x.d)}</div><div class="sub">${n ? n + ' payment' + (n === 1 ? '' : 's') + ' · ' + rm(x.spent) : 'Nothing spent'}${b.days === 'week' ? ' of ' + rm(x.allow) : ''}</div></div>
       ${delta}<i class="ti ti-chevron-${open ? 'up' : 'down'}" style="color:#c9c7c1;font-size:16px"></i></div>${body}`;
 }
+function unitOf(b) { return b.days === 'weekday' ? 'weekday' : b.days === 'weekend' ? 'weekend day' : b.days === 'week' ? 'week' : 'day'; }
 function txRow(t, whenOverride) {
   const when = whenOverride || t.when;
   if (t.direction === 'in') {
@@ -2049,7 +2069,7 @@ function renderManage() {
           <button class="mini" ${i === list.length - 1 ? 'style="opacity:.3"' : `onclick="act('moveBudget','${b.id}',1)"`} aria-label="Move down"><i class="ti ti-chevron-down"></i></button></div>
         ${ring(b.total > 0 ? Math.max(0, b.left) / b.total : 0, b.icon, 48, b.colour)}
         <div class="grow" style="cursor:pointer" onclick="openBudgetEditor('${b.id}')"><div class="name">${esc(b.name)}</div>
-          <div class="sub">${rm(b.monthly)} · ${b.days === 'weekday' ? 'Weekdays' : b.days === 'weekend' ? 'Weekends' : 'Every day'}${b.rollover ? ' · rolls over' : ''}</div>
+          <div class="sub">${rm(b.monthly)} · ${b.days === 'weekday' ? 'Weekdays' : b.days === 'weekend' ? 'Weekends' : b.days === 'week' ? 'Weekly' : 'Every day'}${b.rollover ? ' · rolls over' : ''}</div>
           <div class="sub">${esc(b.from || 'No cards linked')}</div></div>
         <button class="mini" onclick="openBudgetEditor('${b.id}')" aria-label="Edit ${esc(b.name)}"><i class="ti ti-pencil"></i></button></div>`).join('')}
       <button class="btn acc" onclick="openBudgetEditor()"><i class="ti ti-plus"></i> New budget</button>
@@ -2072,8 +2092,8 @@ function drawBudgetEditor() {
     <div class="lbl">Monthly amount (RM)</div><input type="number" id="bamt" step="1" inputmode="decimal" value="${esc(c.monthly)}" placeholder="150">
     <div class="lbl">Icon</div><div class="icg">${ICONS.map(i => `<button data-ic="${i}" style="${i === c.icon ? `box-shadow:inset 0 0 0 2px ${c.colour};color:${c.colour === '#2b2b2b' ? 'var(--ink)' : c.colour};background:#fff` : ''}" aria-label="${i.slice(3)}"><i class="ti ${i}"></i></button>`).join('')}</div>
     <div class="lbl">Colour</div><div style="display:flex;gap:12px;flex-wrap:wrap;padding:4px 2px">${COLOURS.map(x => `<button class="sw" data-co="${x}" style="background:${x};${x === c.colour ? `box-shadow:0 0 0 3px #fff,0 0 0 5px ${x}` : ''}" aria-label="Colour ${x}"></button>`).join('')}</div>
-    <div class="lbl">Daily allowance counts</div>
-    <div class="seg">${[['weekday','Weekdays'],['weekend','Weekends'],['all','Every day']].map(([v, l]) => `<button class="${c.days === v ? 'on' : ''}" data-dy="${v}">${l}</button>`).join('')}</div>
+    <div class="lbl">Allowance counts</div>
+    <div class="seg">${[['weekday','Weekdays'],['weekend','Weekends'],['all','Every day'],['week','Weekly']].map(([v, l]) => `<button class="${c.days === v ? 'on' : ''}" data-dy="${v}">${l}</button>`).join('')}</div>
     <div class="lbl">Paid with</div>
     ${S.accounts.length ? S.accounts.map(a => { const on = c.accounts.includes(a.key); const elsewhere = !on && a.budget && a.budget !== 'none' && a.budget !== c.id;
       return `<div class="pick ${on ? 'on' : ''}" data-ac="${esc(a.key)}"><div class="ic" style="width:34px;height:34px;font-size:16px"><i class="ti ${TYPEICON[a.type] || 'ti-credit-card'}"></i></div>
