@@ -439,7 +439,7 @@ function openMarkPaid(key) {
 // In the installed app, window.BUDGET_API = { url, key } and requests go straight to the JSON API.
 // Inside Google's own page, google.script.run is used as before.
 const MUTATE = ['addManual','saveTx','deleteTx','setTxTime','setTxAccount','addAccount','saveAccount','saveBudget','deleteBudget','moveBudget','setLeft','setCycleDay',
-  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings','shiftBudget','undoShift'];
+  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings','shiftBudget','undoShift','dismissTransfer'];
 let OFF = false, SAVED_AT = 0, SYNCING = false;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -686,7 +686,7 @@ function renderHome() {
       <button class="chip" onclick="act('saveAccount','${esc(a.key)}','','none')">Not budgeted</button></div>
     ${a.type === 'account' ? '<div class="sub" style="margin-top:8px">One account can pay for several budgets. Shop names still decide where each payment goes; this is only the fallback.</div>' : ''}</div>`).join('');
 
-  html += rebalanceTip() + cycleHealth() + budgetByBudget() + billsCard() + savingsCard() + todayBox();
+  html += transferCard() + rebalanceTip() + cycleHealth() + budgetByBudget() + billsCard() + savingsCard() + todayBox();
   if (S.moneyIn.length) {
     html += `<div class="sechead"><span class="h3">Money in</span><span class="sub">${S.moneyIn.length} to sort</span></div>` +
       S.moneyIn.map(x => `<div class="row" onclick="openTx('${x.id}')"><div class="ic" style="color:var(--grn)"><i class="ti ti-arrow-down-left"></i></div>
@@ -1678,6 +1678,43 @@ function expectedBy(b, items) {
 }
 const spareOf = b => r2(expectedBy(b) - (b.total - b.left));
 // ---------- Moving money between budgets ----------
+// ---------- Transfers to yourself, and the budget moves they back up ----------
+function transferCard() {
+  const T = S.transfers || []; if (!T.length) return '';
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem('xferSeen') || '{}'); } catch (e) {}
+  const open = T.filter(t => t.status === 'open')[0];
+  if (open) return `<div class="callout" style="background:#fff;margin:0 0 10px;border:1.5px solid var(--acc)">
+      <div style="display:flex;gap:10px;align-items:center"><div style="width:38px;height:38px;border-radius:50%;background:var(--acc-soft);display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:19px;flex-shrink:0"><i class="ti ti-arrows-exchange"></i></div>
+        <div class="grow" style="min-width:0"><div style="font-size:15px;font-weight:500">You moved ${rm(open.amount)} to yourself</div><div class="sub">From ${esc(open.account || 'your account')} · ${esc(open.when)}. Not counted as spending.</div></div></div>
+      <div class="sub" style="margin-top:10px">No budget move matches this amount. What was it for?</div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="margin:0;padding:11px;background:var(--soft);font-size:14px" onclick="act('dismissTransfer','${open.id}')">Just moving money</button>
+        <button class="btn acc" style="margin:0;padding:11px;font-size:14px" onclick="openMoveXfer('${open.id}',${open.amount})">Make it a budget move</button></div></div>`;
+  const m = T.filter(t => t.status === 'matched' && !seen[t.id] && t.matchedAt > Date.now() - 2 * 864e5)[0];
+  if (!m) return '';
+  let mv = null; S.budgets.forEach(b => (b.moves || []).forEach(x => { if (x.id === m.move) mv = x; }));
+  return `<div class="callout" style="background:#fff;margin:0 0 10px"><div style="display:flex;gap:10px;align-items:center">
+      <div style="width:38px;height:38px;border-radius:50%;background:var(--grn-soft);display:flex;align-items:center;justify-content:center;color:var(--grn);font-size:19px;flex-shrink:0"><i class="ti ti-check"></i></div>
+      <div class="grow" style="min-width:0"><div style="font-size:15px;font-weight:500">Transfer matched</div><div class="sub">${rm(m.amount)} from ${esc(m.account || 'your account')}, ${esc(m.when)}${mv ? `, done for your ${esc(bname(mv.from))} → ${esc(bname(mv.to))} move` : ''}.</div></div>
+      <button onclick="try{const s=JSON.parse(localStorage.getItem('xferSeen')||'{}');s['${m.id}']=1;localStorage.setItem('xferSeen',JSON.stringify(s))}catch(e){};renderAll()" style="border:0;background:var(--soft);border-radius:50%;width:30px;height:30px;cursor:pointer;flex-shrink:0" aria-label="Dismiss"><i class="ti ti-x"></i></button></div></div>`;
+}
+let XF = {};
+function openMoveXfer(tid, amount) {
+  const bs = S.budgets.filter(b => b.kind !== 'none');
+  const behind = bs.map(b => ({ b: b, sp: spareOf(b) })).sort((a, c) => a.sp - c.sp)[0];
+  const donor = bs.filter(b => !behind || b.id !== behind.b.id).map(b => ({ b: b, sp: spareOf(b) })).sort((a, c) => c.sp - a.sp)[0];
+  XF = { tid: tid, amount: amount, from: donor ? donor.b.id : '', to: behind ? behind.b.id : '' };
+  showModal('<div id="xfsheet"></div>'); drawMoveXfer();
+}
+function drawMoveXfer() {
+  const el = document.getElementById('xfsheet'); if (!el) return;
+  const bs = S.budgets.filter(b => b.kind !== 'none');
+  const chips = (sel, which) => bs.map(b => `<button class="chip ${b.id === sel ? 'on' : ''}" onclick="XF.${which}='${b.id}';drawMoveXfer()">${esc(b.name)}</button>`).join('');
+  el.innerHTML = `<div style="font-size:18px;font-weight:500">Make it a budget move</div><div class="sub">${rm(XF.amount)} you sent to yourself. Pick where it came from and what it's for.</div>
+    <div class="lbl">From</div><div class="wrapchips">${chips(XF.from, 'from')}</div>
+    <div class="lbl">To</div><div class="wrapchips">${chips(XF.to, 'to')}</div>
+    <div class="err" id="err"></div>
+    <button class="btn acc" onclick="if(!XF.from||!XF.to||XF.from===XF.to){document.getElementById('err').textContent='Pick two different budgets.';return;}act('shiftBudget',XF.from,XF.to,XF.amount,XF.tid)">Move ${rm(XF.amount)}</button>`;
+}
 function rebalanceTip() {
   const bs = homeBuds().filter(b => b.kind !== 'none' && b.total > 0).map(b => ({ b: b, sp: spareOf(b) }));
   const behind = bs.filter(x => x.sp <= -10).sort((a, c) => a.sp - c.sp), donors = bs.filter(x => x.sp >= 5).sort((a, c) => c.sp - a.sp);
@@ -1741,7 +1778,7 @@ function spareCard(b, items) {
     <div style="display:flex;gap:8px;margin-top:12px">
       <div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px;min-width:0"><div class="sub">Plan by today</div><div style="font-size:15px">${rm(expected)}</div></div>
       <div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px;min-width:0"><div class="sub">Sent to Savings</div><div style="font-size:15px;${saved > 0 ? 'color:var(--grn)' : ''}">${rm(saved)}</div></div></div>
-    ${(b.moves || []).map(m => { const inn = m.to === b.id, o = bud(inn ? m.from : m.to); return `<div class="kv" style="padding:8px 0 0;align-items:center"><span class="g">${inn ? 'Moved in from' : 'Moved out to'} ${esc(o ? o.name : '')}</span><span style="display:flex;gap:10px;align-items:center"><span style="color:${inn ? 'var(--grn)' : 'var(--ink)'}">${inn ? '+' : '−'}${rm(m.amount)}</span><button onclick="act('undoShift','${m.id}')" style="border:0;background:var(--soft);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer">Undo</button></span></div>`; }).join('')}
+    ${(b.moves || []).map(m => { const inn = m.to === b.id, o = bud(inn ? m.from : m.to); return `<div class="kv" style="padding:8px 0 0;align-items:center"><span class="g">${inn ? 'Moved in from' : 'Moved out to'} ${esc(o ? o.name : '')}<br><span style="font-size:11.5px;border-radius:999px;padding:1px 8px;${m.transfer ? 'color:var(--grn);background:var(--grn-soft)">Transferred ✓' : 'color:#9a5a17;background:var(--acc-soft)">Not transferred yet'}</span></span><span style="display:flex;gap:10px;align-items:center"><span style="color:${inn ? 'var(--grn)' : 'var(--ink)'}">${inn ? '+' : '−'}${rm(m.amount)}</span><button onclick="act('undoShift','${m.id}')" style="border:0;background:var(--soft);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer">Undo</button></span></div>`; }).join('')}
     <button onclick="openMoveIn('${b.id}')" style="width:100%;margin-top:12px;border:0;background:${ahead ? 'var(--soft)' : 'var(--acc)'};color:${ahead ? 'var(--ink)' : '#fff'};border-radius:999px;padding:11px;font-size:14px;font-weight:500;cursor:pointer"><i class="ti ti-arrows-exchange"></i> ${ahead ? 'Move money in' : 'Cover it from another budget'}</button></div>`;
 }
 function txRow(t, whenOverride) {
