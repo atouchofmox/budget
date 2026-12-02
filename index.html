@@ -238,6 +238,8 @@
   .dshare u { position:absolute; top:-4px; width:2px; height:18px; border-radius:2px; background:#121110; }
   .dtip { display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--bad); background:#fde8e8; border-radius:12px; padding:8px 10px; margin:8px 0 2px; }
   .dopen .txr { padding:8px 0; } .dopen .txr:last-child { border-bottom:0; }
+  .wsec { position:absolute; left:20px; font-size:12px; letter-spacing:.05em; text-transform:uppercase; opacity:0; color:rgba(255,255,255,.55); }
+  .wlink { position:absolute; left:34px; right:170px; z-index:250; font-size:11.5px; display:flex; align-items:center; gap:6px; opacity:0; pointer-events:none; }
   #setup { position:fixed; inset:0; background:#FF8000; color:#fff; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:2000; padding:24px; }
   #setup img { width:96px; height:96px; border-radius:26px; box-shadow:0 10px 30px rgba(0,0,0,.18); }
   #setup h1 { margin:0; font-size:22px; font-weight:600; }
@@ -1409,23 +1411,49 @@ function buildWallet() {
   document.body.appendChild(el);
   const or = el.getBoundingClientRect(), vw = or.width;
   const credit = list.filter(a => a.type === 'credit').reduce((x, a) => x + (a.used || 0), 0);
-  const have = list.filter(a => a.type !== 'credit' && a.have !== null && a.have !== undefined).reduce((x, a) => x + a.have, 0);
+  const have = list.filter(a => a.type !== 'credit' && !(a.type === 'debit' && a.linkedTo && list.some(x => x.key === a.linkedTo)) && a.have !== null && a.have !== undefined).reduce((x, a) => x + a.have, 0);
   const due = list.filter(a => a.type === 'credit' && a.dueISO && (a.billStatus === 'unpaid' || a.billStatus === 'partly')).length;
   const tile = (l, v, warn) => `<div style="flex:1;background:${warn ? 'rgba(255,128,0,.18)' : 'rgba(255,255,255,.08)'};border-radius:16px;padding:10px 12px"><div style="font-size:11px;opacity:.65">${l}</div><div style="font-size:18px;${warn ? 'color:#ffb066' : ''}">${v}</div></div>`;
-  const TOP = 168, STEP = 96, LH = 150;
-  el.innerHTML = `<div class="whead"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:20px;font-weight:500">All payment methods</div>
-      <div style="font-size:12px;opacity:.6">${n} · tap one to bring it to the front</div></div>
+  const TOP = 160, STEP = 96, LH = 150, GAP = 14, HEAD = 34;
+  // group: bank accounts (debit cards that spend from one sit inside it), credit cards, e-wallets
+  const parentOf = a => a.type === 'debit' && a.linkedTo && list.some(x => x.key === a.linkedTo) ? a.linkedTo : '';
+  const banks = list.filter(a => a.type === 'account' || (a.type === 'debit' && !parentOf(a))), credits = list.filter(a => a.type === 'credit'),
+    wallets = list.filter(a => a.type === 'ewallet'), minis = list.filter(a => parentOf(a));
+  const pos = {}, labels = []; let y = TOP;
+  const section = (title, items, overlap) => {
+    if (!items.length) return;
+    labels.push(`<div class="wsec" style="top:${y + 8}px">${title}</div>`); y += HEAD;
+    items.forEach((a, k) => {
+      pos[a.key] = { x: 16, y: y, w: vw - 32, h: LH, s: 1, rot: 0 };
+      const kids = minis.filter(m => parentOf(m) === a.key);
+      kids.forEach((m, mi) => {
+        const W2 = 260, H2 = 162, sc = 0.46;
+        pos[m.key] = { x: vw - 28 - W2 / 2 - (W2 * sc) / 2 - mi * 70, y: y + LH + 20 - H2 / 2 - (H2 * sc) / 2, w: W2, h: H2, s: sc, rot: -5, mini: true };
+        const ink = lum(cardColour(a)) > 0.55 ? '#1c1a17' : '#f4efe6';
+        labels.push(`<div class="wlink" style="top:${y + LH - 30}px;color:${ink}"><i class="ti ti-link"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Debit card${m.last4 ? ' ••' + esc(m.last4) : ''} linked</span></div>`);
+      });
+      y += overlap && k < items.length - 1 ? STEP : LH + (kids.length ? 30 : GAP);
+    });
+    if (overlap) y += GAP;
+  };
+  section('Bank accounts', banks, false); section('Credit cards', credits, true); section('E-wallets', wallets, false);
+  const others = list.filter(a => !pos[a.key]); section('Other', others, false);
+  el.innerHTML = `<div class="whead"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:20px;font-weight:500">Wallet</div>
+      <div style="font-size:12px;opacity:.6">${[[banks.length, 'account'], [credits.length, 'credit card'], [wallets.length, 'e-wallet']].filter(x => x[0]).map(x => x[0] + ' ' + x[1] + (x[0] > 1 ? 's' : '')).join(' · ')}</div></div>
       <button class="rb" style="background:rgba(255,255,255,.1);color:#fff" onclick="closeWallet()" aria-label="Close"><i class="ti ti-chevron-up"></i></button></div>
-    <div style="display:flex;gap:8px;margin-top:14px">${tile('Credit used', rm(credit))}${tile('You have', rm(have))}${due ? tile('Due soon', due + ' card' + (due > 1 ? 's' : ''), true) : ''}</div></div>
-    <div style="height:${TOP + (n - 1) * STEP + LH + 140}px"></div>
-    <button class="wadd" style="top:${TOP + (n - 1) * STEP + LH + 16}px" onclick="closeWallet();openNewAccount()"><i class="ti ti-plus"></i>Add payment method</button>`;
+    <div style="display:flex;gap:8px;margin-top:14px">${tile('You have', rm(have))}${tile('Credit used', rm(credit))}${due ? tile('Due soon', due + ' card' + (due > 1 ? 's' : ''), true) : ''}</div></div>
+    ${labels.join('')}
+    <div style="height:${y + 120}px"></div>
+    <button class="wadd" style="top:${y + 6}px" onclick="closeWallet();openNewAccount()"><i class="ti ti-plus"></i>Add payment method</button>`;
   const cards = list.map((_, j) => {
     const a = list[(i + j) % n], o = j === 0 ? 0 : j === 1 ? 1 : (j === n - 1 && n >= 3 ? -1 : null);
     const c = document.createElement('div'); c.className = 'wcard2'; c.innerHTML = deckFace(a);
     c.onclick = () => { if (W && W.p > 0.9) pickWallet((i + j) % n); };
     el.appendChild(c);
-    const from = { x: dr.left - or.left + dr.width / 2 - DECK.w / 2 + (o || 0) * SLOT.step, y: dr.top - or.top + DECK.top, w: DECK.w, h: DECK.h, rx: DECK.rx, s: o ? SLOT.side : 1, o: o === null ? 0 : 1 };
-    const to = { x: 16, y: TOP + j * STEP, w: vw - 32, h: LH, rx: 0, s: 1, o: 1 };
+    const from = { x: dr.left - or.left + dr.width / 2 - DECK.w / 2 + (o || 0) * SLOT.step, y: dr.top - or.top + DECK.top, w: DECK.w, h: DECK.h, rx: DECK.rx, s: o ? SLOT.side : 1, o: o === null ? 0 : 1, rot: 0 };
+    const P = pos[a.key];
+    const to = { x: P.x, y: P.y, w: P.w, h: P.h, rx: 0, s: P.s, o: 1, rot: P.rot, z: P.mini ? 200 : Math.round(P.y / 10), mini: !!P.mini };
+    if (P.mini) c.style.filter = 'drop-shadow(0 8px 12px rgba(0,0,0,.4))';
     return { el: c, from, to, j };
   });
   deck.style.visibility = 'hidden';
@@ -1449,15 +1477,16 @@ function setP(p, animate) {
   W.el.style.pointerEvents = p > 0.02 ? 'auto' : 'none';
   W.el.querySelector('.whead').style.opacity = Math.max(0, (p - 0.5) * 2);
   W.el.querySelector('.wadd').style.opacity = Math.max(0, (p - 0.7) * 3.3);
+  W.el.querySelectorAll('.wsec,.wlink').forEach(x => x.style.opacity = Math.max(0, (p - 0.75) * 4));
   W.cards.forEach(c => {
     const st = Math.min(0.06, 0.4 / Math.max(1, W.n - 1)), f = c.from, t = c.to, e = c.el, q = Math.max(0, Math.min(1, (ease - c.j * st) / (1 - (W.n - 1) * st)));
     e.style.transition = tr;
     e.style.left = lerp(f.x, t.x, q) + 'px'; e.style.top = lerp(f.y, t.y, q) + 'px';
     e.style.width = lerp(f.w, t.w, q) + 'px'; e.style.height = lerp(f.h, t.h, q) + 'px';
-    e.style.transform = `perspective(700px) rotateX(${lerp(f.rx, 0, q)}deg) scale(${lerp(f.s, 1, q)})`;
+    e.style.transform = `perspective(700px) rotateX(${lerp(f.rx, 0, q)}deg) rotate(${lerp(f.rot || 0, t.rot || 0, q)}deg) scale(${lerp(f.s, t.s === undefined ? 1 : t.s, q)})`;
     e.style.opacity = lerp(f.o, 1, Math.min(1, q * 3));
-    e.style.zIndex = q > 0.6 ? 10 + c.j : 50 - c.j;
-    e.style.setProperty('--p', q);
+    e.style.zIndex = q > 0.6 ? (t.z !== undefined ? 10 + t.z : 10 + c.j) : 300 - c.j;
+    e.style.setProperty('--p', t.mini ? 0 : q);
   });
 }
 function settle(open) {
@@ -2337,7 +2366,7 @@ function openAccount(key) {
   const isNew = !key;
   const a = isNew ? { key: '', label: '', bank: 'Maybank', type: 'debit', last4: '', used: 0, have: null, pattern: 'lines' } : S.accounts.find(x => x.key === key); if (!a) return;
   cur = { key, isNew, budget: a.budget || '', name: isNew ? '' : cardName(a), colour: isNew ? CARD_COLOURS[S.accounts.length % 6] : cardColour(a), pattern: a.pattern || 'lines',
-    type: a.type, sd: a.statementDay || '', dd: a.dueDay || '', bank: a.bank, last4: a.last4 || '' };
+    type: a.type, sd: a.statementDay || '', dd: a.dueDay || '', bank: a.bank, last4: a.last4 || '', linked: a.linkedTo || '' };
   const keep = window.keepAcc = () => { if (val('alab') !== null) cur.name = val('alab'); if (val('asd') !== null) cur.sd = val('asd'); if (val('add') !== null) cur.dd = val('add'); if (val('al4') !== null) cur.last4 = val('al4'); };
   const days = sel => '<option value="">—</option>' + Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${String(d) === String(sel) ? 'selected' : ''}>${ordinal(d)}</option>`).join('');
   const selStyle = 'width:100%;font-family:inherit;font-size:15px;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--soft);color:var(--ink)';
@@ -2347,8 +2376,10 @@ function openAccount(key) {
     showModal(`${c.isNew ? '<div class="h2" style="margin-bottom:12px">Add payment method</div>' : ''}<div style="display:flex;justify-content:center">${cardHtml(shown, { name: c.name || (c.isNew ? 'New card' : ''), colour: c.colour, pattern: c.pattern, type: c.type, sd: c.sd, dd: c.dd })}</div>
       <div class="lbl">Name</div><input type="text" id="alab" value="${esc(c.name)}" placeholder="e.g. Visa Infinite">
       ${c.isNew ? `<div class="lbl">Bank</div><div class="wrapchips">${chipsHtml(BANKS.map(x => ({ v:x, l:x })), c.bank, 'bk')}</div>
-        <div class="lbl">Last 4 digits <span class="g">(optional, helps match alerts)</span></div><input type="text" id="al4" inputmode="numeric" maxlength="4" value="${esc(c.last4)}" placeholder="1111">` : ''}
+        ` : ''}<div class="lbl">${c.type === 'account' ? 'Account number, last 4 digits' : 'Last 4 digits'} <span class="g">(optional, helps match alerts)</span></div><input type="text" id="al4" inputmode="numeric" maxlength="4" value="${esc(c.last4)}" placeholder="${c.type === 'account' ? '7732' : '1111'}">
       <div class="lbl">Type</div><div class="seg">${[['credit','Credit'],['debit','Debit'],['account','Account'],['ewallet','eWallet']].map(([v, l]) => `<button class="${c.type === v ? 'on' : ''}" data-ty="${v}">${l}</button>`).join('')}</div>
+      ${c.type === 'debit' ? `<div class="lbl">Spends from</div><div class="wrapchips">${chipsHtml(S.accounts.filter(x => x.type === 'account' && x.key !== c.key).map(x => ({ v: x.key, l: cardName(x) + (x.last4 ? ' ••' + x.last4 : '') })).concat([{ v: '', l: 'Its own balance' }]), c.linked, 'ln')}</div>
+        <div class="sub" style="margin-top:6px">Linked debit cards sit inside their bank account in the Wallet.</div>` : ''}
       <div class="lbl">Colour</div><div style="display:flex;gap:10px;flex-wrap:wrap;padding:4px 2px;align-items:center">${CARD_COLOURS.map(x => `<button class="sw" data-co="${x}" style="background:${x};${x.toLowerCase() === String(c.colour).toLowerCase() ? `box-shadow:0 0 0 3px #fff,0 0 0 5px ${x === '#f2f1ed' ? '#bbb' : x}` : 'box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)'}" aria-label="Colour ${x}"></button>`).join('')}
         <label class="sw" style="display:flex;align-items:center;justify-content:center;background:var(--soft);position:relative" aria-label="Any colour"><i class="ti ti-plus" style="font-size:15px"></i>
           <input type="color" id="acol" value="${esc(c.colour)}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label></div>
@@ -2371,6 +2402,7 @@ function openAccount(key) {
     wire('pt', v => { keep(); cur.pattern = v; draw(); });
     wire('ty', v => { keep(); cur.type = v; draw(); });
     wire('bk', v => { keep(); cur.bank = v; draw(); });
+    wire('ln', v => { keep(); cur.linked = v; draw(); });
     const cp = document.getElementById('acol'); cp.onchange = () => { keep(); cur.colour = cp.value; draw(); };
   };
   window.ACCDRAW = draw;
@@ -2445,7 +2477,9 @@ function saveAccountEd() {
     const m = { name: c.name.trim(), bank: c.bank, type: c.type, last4: String(c.last4 || '').trim(), budget: c.budget || 'none', colour: c.colour, pattern: c.pattern, statement_day: c.sd || '', due_day: c.dd || '' };
     return call('addAccount', m).then(st => { closeModal(); S = st; renderAll(); }).catch(e => { document.getElementById('err').textContent = String(e.message || e).replace(/^Error: /, ''); });
   }
-  act('saveAccount', c.key, c.name.trim(), c.budget || 'none', { colour: c.colour, pattern: c.pattern, type: c.type, statement_day: c.sd || '', due_day: c.dd || '' });
+  if (val('al4') !== null) c.last4 = val('al4');
+  if (c.last4 && !/^\d{4}$/.test(String(c.last4).trim())) { document.getElementById('err').textContent = 'Last 4 digits should be 4 numbers, or leave it empty.'; return; }
+  act('saveAccount', c.key, c.name.trim(), c.budget || 'none', { colour: c.colour, pattern: c.pattern, type: c.type, statement_day: c.sd || '', due_day: c.dd || '', linked_to: c.type === 'debit' ? c.linked || '' : '', last4: String(c.last4 || '').trim() });
 }
 
 if (!window.NO_BOOT) load();
