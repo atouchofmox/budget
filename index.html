@@ -1421,16 +1421,16 @@ function buildWallet() {
   const parentOf = a => a.type === 'debit' && a.linkedTo && list.some(x => x.key === a.linkedTo) ? a.linkedTo : '';
   const banks = list.filter(a => a.type === 'account' || (a.type === 'debit' && !parentOf(a))), credits = list.filter(a => a.type === 'credit'),
     wallets = list.filter(a => a.type === 'ewallet'), minis = list.filter(a => parentOf(a));
-  const pos = {}, labels = []; let y = TOP;
+  const pos = new Map(), labels = []; let y = TOP;
   const section = (title, items, overlap) => {
     if (!items.length) return;
     labels.push(`<div class="wsec" style="top:${y + 8}px">${title}</div>`); y += HEAD;
     items.forEach((a, k) => {
-      pos[a.key] = { x: 16, y: y, w: vw - 32, h: LH, s: 1, rot: 0 };
+      pos.set(a, { x: 16, y: y, w: vw - 32, h: LH, s: 1, rot: 0 });
       const kids = minis.filter(m => parentOf(m) === a.key);
       kids.forEach((m, mi) => {
         const W2 = 260, H2 = 162, sc = 0.46;
-        pos[m.key] = { x: vw - 28 - W2 / 2 - (W2 * sc) / 2 - mi * 70, y: y + LH + 20 - H2 / 2 - (H2 * sc) / 2, w: W2, h: H2, s: sc, rot: -5, mini: true };
+        pos.set(m, { x: vw - 28 - W2 / 2 - (W2 * sc) / 2 - mi * 70, y: y + LH + 20 - H2 / 2 - (H2 * sc) / 2, w: W2, h: H2, s: sc, rot: -5, mini: true });
         const ink = lum(cardColour(a)) > 0.55 ? '#1c1a17' : '#f4efe6';
         labels.push(`<div class="wlink" style="top:${y + LH - 30}px;color:${ink}"><i class="ti ti-link"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Debit card${m.last4 ? ' ••' + esc(m.last4) : ''} linked</span></div>`);
       });
@@ -1439,7 +1439,7 @@ function buildWallet() {
     if (overlap) y += GAP;
   };
   section('Bank accounts', banks, false); section('Credit cards', credits, true); section('E-wallets', wallets, false);
-  const others = list.filter(a => !pos[a.key]); section('Other', others, false);
+  const others = list.filter(a => !pos.has(a)); section('Other', others, false);
   el.innerHTML = `<div class="whead"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:20px;font-weight:500">Wallet</div>
       <div style="font-size:12px;opacity:.6">${[[banks.length, 'account'], [credits.length, 'credit card'], [wallets.length, 'e-wallet']].filter(x => x[0]).map(x => x[0] + ' ' + x[1] + (x[0] > 1 ? 's' : '')).join(' · ')}</div></div>
       <button class="rb" style="background:rgba(255,255,255,.1);color:#fff" onclick="closeWallet()" aria-label="Close"><i class="ti ti-chevron-up"></i></button></div>
@@ -1453,7 +1453,7 @@ function buildWallet() {
     c.onclick = () => { if (W && W.p > 0.9) pickWallet((i + j) % n); };
     el.appendChild(c);
     const from = { x: dr.left - or.left + dr.width / 2 - DECK.w / 2 + (o || 0) * SLOT.step, y: dr.top - or.top + DECK.top, w: DECK.w, h: DECK.h, rx: DECK.rx, s: o ? SLOT.side : 1, o: o === null ? 0 : 1, rot: 0 };
-    const P = pos[a.key];
+    const P = pos.get(a);
     const to = { x: P.x, y: P.y, w: P.w, h: P.h, rx: 0, s: P.s, o: 1, rot: P.rot, z: P.mini ? 200 : Math.round(P.y / 10), mini: !!P.mini };
     if (P.mini) c.style.filter = 'drop-shadow(0 8px 12px rgba(0,0,0,.4))';
     return { el: c, from, to, j };
