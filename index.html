@@ -1616,7 +1616,7 @@ function dayLabel(iso) {
   const d = new Date(iso + 'T12:00:00Z');
   return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];
 }
-function budgetDays(b, items) {
+function budgetDays(b, items, live) {
   const all = daysBetween(S.startISO, S.endISO);
   const on = iso => { const w = new Date(iso + 'T12:00:00Z').getUTCDay(), wk = w > 0 && w < 6; return b.days === 'weekday' ? wk : b.days === 'weekend' ? !wk : true; };
   const per = r2(b.total / Math.max(1, all.filter(on).length));
@@ -1634,12 +1634,21 @@ function budgetDays(b, items) {
     });
     return { per: r2(perDay * 7), list: list };
   }
-  const list = all.filter(d => d <= S.todayISO && (on(d) || byDay[d])).reverse().map(d => {
+  // live: each day's mark is what was left that morning, shared over the days still to go (so overspending lowers the next days' marks)
+  let left = b.total, now = per;
+  const rows = all.filter(d => d <= S.todayISO).map((d, i) => {
     const tx = (byDay[d] || []).slice().sort((x, y) => (x.hm || '') < (y.hm || '') ? -1 : 1);
-    const spent = r2(tx.reduce((a, t) => a + (t.cost || 0), 0)), allow = on(d) ? per : 0;
-    return { d: d, tx: tx, spent: spent, allow: allow, off: !on(d), over: spent > allow + 0.005 };
+    const spent = r2(tx.reduce((a, t) => a + (t.cost || 0), 0));
+    const togo = all.slice(i).filter(on).length;
+    const fair = r2(Math.max(0, left) / Math.max(1, togo));
+    const allow = on(d) ? (live ? fair : per) : 0;
+    left = r2(left - spent);
+    return { d: d, tx: tx, spent: spent, allow: allow, fair: fair, off: !on(d), over: spent > allow + 0.005 };
   });
-  return { per: per, list: list };
+  const ti = all.indexOf(S.todayISO);
+  if (ti >= 0) now = on(S.todayISO) ? rows[ti].fair : r2(Math.max(0, left) / Math.max(1, all.slice(ti + 1).filter(on).length));
+  const list = rows.filter(x => !x.off || x.tx.length).reverse();
+  return { per: per, now: now, list: list };
 }
 function miniRing(p, col, size) {
   size = size || 36; const r = size / 2 - 3.5, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p));
@@ -1647,7 +1656,7 @@ function miniRing(p, col, size) {
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
 }
 function byDay(b, items) {
-  const D = budgetDays(b, items), days = D.list.filter(x => !x.off || x.tx.length);
+  const D = budgetDays(b, items, true), days = D.list.filter(x => !x.off || x.tx.length);
   if (!days.length) return '<div class="empty" style="margin-top:16px">Nothing yet this cycle.</div>';
   const scored = days.filter(x => !x.off), under = scored.filter(x => !x.over).length, over = scored.length - under;
   const shown = days.filter(x => dayPick === 'all' || (dayPick === 'over' ? x.over && !x.off : !x.over && !x.off));
@@ -1656,7 +1665,7 @@ function byDay(b, items) {
   const pick = v => `dayPick=dayPick==='${v}'?'all':'${v}';dayOpen=null;renderBudget()`;
   return `<div class="dsum">
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
-        <div><div class="h3">${rm(D.per)} a ${per}</div><div class="sub">${scored.length} ${per}${scored.length === 1 ? '' : 's'} so far this cycle</div></div>
+        <div><div class="h3">${rm(D.now)} a ${per} now</div><div class="sub">${Math.abs(D.now - D.per) > 0.005 ? 'Started the month at ' + rm(D.per) : scored.length + ' ' + per + (scored.length === 1 ? '' : 's') + ' so far'}</div></div>
         <div style="display:flex;gap:6px"><button class="dpk ${dayPick === 'under' ? 'on' : ''}" onclick="${pick('under')}"><b>${under}</b> under</button><button class="dpk ov ${dayPick === 'over' ? 'on' : ''}" onclick="${pick('over')}"><b>${over}</b> over</button></div></div>
       <div class="dstrip">${strip}</div></div>
     <div style="margin-top:6px">${shown.length ? shown.map(x => dayRow(b, x)).join('') : '<div class="empty">No days like that yet.</div>'}</div>`;
