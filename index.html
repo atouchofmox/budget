@@ -58,6 +58,7 @@
   .chip.dk.on { background:var(--dark); color:#fff; }
   .kv { display:flex; justify-content:space-between; font-size:14px; padding:6px 0; }
   .empty { color:var(--mute); font-size:14px; padding:10px 0; }
+  .wchip { background:var(--soft); border-radius:14px; padding:6px 10px; font-size:13px; cursor:pointer; } .wchip.ok { background:var(--grn-soft); color:var(--grn); }
 .nav { position:fixed; left:50%; bottom:-1px; transform:translateX(-50%); z-index:20; display:grid; grid-template-columns:1fr auto 1fr; align-items:center;
     width:100%; max-width:460px; padding:8px 8px calc(10px + env(safe-area-inset-bottom)); border-radius:22px 22px 0 0; background:#121110; box-shadow:0 -6px 24px rgba(0,0,0,.12); }
   .nav::after { content:''; position:absolute; left:0; right:0; top:100%; height:60px; background:#121110; }
@@ -910,7 +911,7 @@ function cycleHealth() {
   const bs = homeBuds(), total = bs.reduce((x, b) => x + b.total, 0), spent = bs.reduce((x, b) => x + (b.total - b.left), 0);
   const days = cycDays(), day = Math.min(days, cycDay()), pace = total * day / days, diff = pace - spent;
   const sp = total > 0 ? Math.min(100, spent / total * 100) : 0, pp = total > 0 ? Math.min(100, pace / total * 100) : 0;
-  const left = bs.reduce((x, b) => x + b.left, 0);
+  const waitAll = bs.reduce((x, b) => x + waitOf(b.id), 0), left = bs.reduce((x, b) => x + b.left, 0) - waitAll;
   // compare with an even spread of your budgets over the cycle: well under, roughly even, a bit fast, too fast
   const r = pace > 0 ? spent / pace : 0;
   const PACE = r <= 0.8 ? { t: 'Well under', bg: 'var(--grn-soft)', fg: 'var(--grn)' }
@@ -929,7 +930,7 @@ function cycleHealth() {
       <div title="Even split up to today" style="position:absolute;left:calc(${pp}% - 1px);top:-5px;width:2px;height:18px;border-radius:2px;background:var(--ink)"></div></div>
     <div style="display:flex;justify-content:space-between;font-size:11px;margin-top:6px"><span class="sub" style="font-size:11px">| Even split by today ${rm(pace)}</span><span style="color:${diff < 0 ? 'var(--bad)' : 'var(--grn)'}">${diff < 0 ? '+' : '−'}${rm(Math.abs(diff))}</span></div>
 
-    <div style="display:flex;gap:8px;margin-top:10px">${tile('Spent today', S.today.total < 0 ? '+' + rm(-S.today.total) + ' back' : rm(S.today.total), S.today.total < 0 ? 'color:var(--grn)' : '')}${tile('Money in', '+' + rm(S.inOut.in), 'color:var(--grn)')}${tile('Left in total', rm(left), left < 0 ? 'color:var(--bad)' : '')}</div></div>`;
+    <div style="display:flex;gap:8px;margin-top:10px">${tile('Spent today', S.today.total < 0 ? '+' + rm(-S.today.total) + ' back' : rm(S.today.total), S.today.total < 0 ? 'color:var(--grn)' : '')}${tile('Money in', '+' + rm(S.inOut.in), 'color:var(--grn)')}${tile('Left in total', rm(left) + (waitAll > 0.005 ? `<div style="font-size:11px;color:var(--acc);margin-top:1px">+ ${rm(waitAll)} coming</div>` : ''), left < 0 ? 'color:var(--bad)' : '')}</div></div>`;
 }
 function todayBox() {
   const items = S.all.filter(t => t.day === S.todayISO && t.direction !== 'cardpay');
@@ -1110,11 +1111,37 @@ let budOrder = []; try { budOrder = JSON.parse(localStorage.getItem('budOrder') 
 // your own order (set by dragging in Edit) decides the strip; budgets not placed yet go at the end
 const homeBuds = () => { const l = S.budgets.filter(b => b.kind !== 'none'); const r = id => { const i = budOrder.indexOf(id); return i < 0 ? 999 + l.findIndex(b => b.id === id) : i; }; return l.slice().sort((a, b) => r(a.id) - r(b.id)); };
 const budInk = c => lum(c) < 0.2 ? '#ffffff' : c;
+// ---------- Money people still owe you (v5.18) ----------
+// Budgets show real money first; what friends still owe you is the striped bit "coming back"
+function waitOf(bid) { return r2((S.all || []).filter(t => t.direction === 'out' && t.budget === bid && t.status !== 'hold' && t.remaining > 0.005).reduce((a, t) => a + t.remaining, 0)); }
+function waitWho(bid) {
+  const n = [];
+  (S.all || []).filter(t => t.direction === 'out' && t.budget === bid && t.remaining > 0.005).forEach(t => {
+    if (t.split) t.split.ppl.forEach(p => { if (p.a - (p.p || 0) > 0.005 && n.indexOf(p.n) < 0) n.push(p.n); });
+    else { const w = t.owedName && !/^Split \d+ ways$/.test(t.owedName) ? t.owedName : 'friends'; if (n.indexOf(w) < 0) n.push(w); } });
+  return n.length > 2 ? n.slice(0, 2).join(', ') + ' +' + (n.length - 2) : n.join(', ');
+}
+const realLeft = b => r2(b.left - waitOf(b.id));
+const realDaily = b => waitOf(b.id) > 0.005 && b.daysLeft > 0 ? r2(Math.max(0, realLeft(b)) / b.daysLeft) : b.daily;
+const STRIPE = '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:repeating-linear-gradient(45deg,#FF8000 0 2px,transparent 2px 4px);flex-shrink:0;vertical-align:-1px"></span>';
+function waitingCard(b) {
+  const tx = (S.all || []).filter(t => t.direction === 'out' && t.budget === b.id && t.remaining > 0.005);
+  if (!tx.length) return '';
+  const chips = [];
+  tx.forEach(t => {
+    if (t.split) t.split.ppl.forEach(p => { const l = r2(p.a - (p.p || 0)); chips.push(l > 0.005 ? `<span class="wchip" onclick="openTx('${t.id}')">${esc(p.n)} · ${rm(l)}</span>` : `<span class="wchip ok" onclick="openTx('${t.id}')">✓ ${esc(p.n)} · paid</span>`); });
+    else chips.push(`<span class="wchip" onclick="openTx('${t.id}')">${esc(t.owedName || t.merchant)} · ${rm(t.remaining)}</span>`);
+  });
+  return `<div style="background:#fff;border-radius:22px;padding:14px 16px;margin:12px 0 4px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div style="display:flex;gap:8px;align-items:center">${STRIPE}<div><div style="font-size:15px;font-weight:500">Waiting to be paid back</div><div class="sub">Joins this budget when it lands</div></div></div>
+      <div style="font-size:16px;color:var(--acc);white-space:nowrap">${rm(waitOf(b.id))}</div></div>
+    <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">${chips.join('')}</div></div>`;
+}
 function budLine(b) {
-  if (b.left < 0) return `Over by ${rm(-b.left)}`;
+  if (realLeft(b) < 0) return `Over by ${rm(-realLeft(b))}`;
   if (b.id === 'toll' && b.coveredBy > 0) return `Top up ${rm(b.coveredBy)} from petrol`;
   if (b.total > 0 && b.left >= b.total) return `Untouched · ${rm(b.daily)} a ${unitOf(b)}`;
-  return `${rm(b.daily)} a ${unitOf(b)} · ${b.daysLeft} left`;
+  return `${rm(realDaily(b))} a ${unitOf(b)} · ${b.daysLeft} left`;
 }
 function chipRing(p, c) {
   return `<svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="4"/>
@@ -1138,8 +1165,10 @@ function renderHomeHead() {
     ${greet}
     <div class="bcar" id="bcar">${list.map((x, i) => `<div class="bcr" data-i="${i}">
       <svg width="220" height="220" viewBox="0 0 220 220"><circle cx="110" cy="110" r="102" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="15"/>
-        <circle cx="110" cy="110" r="102" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" data-p="${((x.total > 0 ? Math.max(0, x.left) / x.total : 0) * 100).toFixed(1)}" transform="rotate(-90 110 110)"/></svg>
-      <div class="in"><div class="nm"><i class="ti ${x.icon}"></i> ${esc(x.name)}</div><div class="v">${splitRM(Math.abs(x.left))}</div><div class="of">${x.left < 0 ? 'over budget' : 'left of ' + num(x.total - (x.moved || 0))}</div></div></div>`).join('')}</div>
+        ${(() => { const w = waitOf(x.id), L = realLeft(x), lp = x.total > 0 ? Math.max(0, L) / x.total * 100 : 0, wp = x.total > 0 ? Math.min(100 - lp, w / x.total * 100) : 0;
+          return `<circle cx="110" cy="110" r="102" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" data-p="${lp.toFixed(1)}" transform="rotate(-90 110 110)"/>`
+          + (wp > 0.2 ? `<defs><pattern id="hp${i}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3.5" height="7" fill="rgba(255,255,255,.85)"/></pattern></defs><circle cx="110" cy="110" r="102" fill="none" stroke="url(#hp${i})" stroke-width="15" pathLength="100" stroke-dasharray="${wp.toFixed(1)} 100" stroke-dashoffset="${(-lp - 1.2).toFixed(1)}" transform="rotate(-90 110 110)"/>` : ''); })()}</svg>
+      <div class="in"><div class="nm"><i class="ti ${x.icon}"></i> ${esc(x.name)}</div><div class="v">${splitRM(Math.abs(realLeft(x)))}</div><div class="of">${realLeft(x) < 0 ? 'over budget' : waitOf(x.id) > 0.005 ? 'left now · <b style="font-weight:500;color:#fff">+' + num(waitOf(x.id)) + ' coming</b>' : 'left of ' + num(x.total - (x.moved || 0))}</div></div></div>`).join('')}</div>
     <div class="bday"><span id="bline"></span></div>
     <div class="bwrap"><div class="bstrip ${list.length <= 5 ? 'few' : ''}" id="bstrip">${chips}</div>${list.length > 5 ? `<button class="barrow" id="barrow" onclick="nudgeStrip()" aria-label="More budgets"><i class="ti ti-chevron-right"></i></button>` : ''}</div>
     <div class="bfoot"><span>${list.length} budget${list.length > 1 ? 's' : ''}${list.length > 5 ? ' · swipe for more' : ' · ' + esc(S.cycle)}</span><button onclick="openAllBud()">See all <i class="ti ti-chevron-down"></i></button></div></div>`;
@@ -1574,8 +1603,8 @@ function renderBudget() {
     if (b.carry) extra += `<div class="kv"><span class="g">Rolled over from last month</span><span>${b.carry > 0 ? '+' : '−'}${rm(Math.abs(b.carry))}</span></div>`;
     if (b.covering > 0) extra += `<div class="kv"><span class="g">Toll overflow</span><span>${rm(b.covering)}</span></div>`;
     if (b.coveredBy > 0) extra += `<div class="kv"><span class="g">Covered by petrol</span><span>${rm(b.coveredBy)}</span></div>`;
-    extra += `<div class="kv"><span class="g">Per ${unitOf(b)} from now</span><span>${rm(b.daily)} · ${b.daysLeft} left</span></div>`;
-    if (b.kind === 'pocket') extra += `<div class="kv"><span class="g">Ryt pocket should be</span><span>${rm(Math.max(0, b.left))}</span></div>`;
+    extra += `<div class="kv"><span class="g">Per ${unitOf(b)} from now</span><span>${rm(realDaily(b))} · ${b.daysLeft} left</span></div>`;
+    if (b.kind === 'pocket') extra += `<div class="kv"><span class="g">Ryt pocket should be</span><span>${rm(Math.max(0, realLeft(b)))}</span></div>`;
     if (b.kind === 'card') extra += `<div class="kv"><span class="g">Pay the cards from the pocket</span><span>${rm(b.spent)}</span></div>`;
     b.cardPay.forEach(c => extra += `<div class="kv"><span class="g">Pay ${esc(c.label)}</span><span>${rm(c.amount)}</span></div>`);
     if (b.from) extra += `<div class="kv"><span class="g">Paid with</span><span style="text-align:right;max-width:60%">${esc(b.from)}</span></div>`;
@@ -1585,8 +1614,10 @@ function renderBudget() {
     <div class="bar"><button class="back" onclick="goBack('home')" aria-label="Back"><i class="ti ti-chevron-left"></i></button>
       <span class="t">${esc(b.name)}</span>${isOut ? '<span style="width:40px"></span>' : `<button class="back" onclick="openBudgetEditor('${b.id}')" aria-label="Edit budget"><i class="ti ti-pencil"></i></button>`}</div>
     <div style="padding:6px 18px 0">
-      <div style="font-size:14px;margin-top:10px">${isOut ? 'Spent this cycle' : 'Left of ' + rm(b.total - (b.moved || 0))}</div>
-      <div class="big" style="${b.left < 0 && !isOut ? 'color:var(--bad)' : ''}">${num(isOut ? total : b.left)}</div>
+      <div style="font-size:14px;margin-top:10px">${isOut ? 'Spent this cycle' : waitOf(b.id) > 0.005 ? 'Left right now · of ' + rm(b.total - (b.moved || 0)) : 'Left of ' + rm(b.total - (b.moved || 0))}</div>
+      <div class="big" style="${realLeft(b) < 0 && !isOut ? 'color:var(--bad)' : ''}">${num(isOut ? total : realLeft(b))}</div>
+      ${!isOut && waitOf(b.id) > 0.005 ? `<div style="display:inline-flex;align-items:center;gap:8px;margin-top:2px;background:var(--soft);border-radius:20px;padding:6px 12px;font-size:13px">${STRIPE}<span><span style="color:var(--acc)">+ ${rm(waitOf(b.id))}</span> coming back from ${esc(waitWho(b.id))}</span></div>` : ''}
+      ${isOut ? '' : waitingCard(b)}
       ${isOut ? '' : chart(b, items.filter(t => t.status !== 'hold'))}
       ${isOut ? '' : spareCard(b, items)}
       <div style="margin:4px 0 14px">${extra}</div>
@@ -1640,13 +1671,13 @@ function budgetDays(b, items, live) {
     const tx = (byDay[d] || []).slice().sort((x, y) => (x.hm || '') < (y.hm || '') ? -1 : 1);
     const spent = r2(tx.reduce((a, t) => a + (t.cost || 0), 0));
     const togo = all.slice(i).filter(on).length;
-    const fair = r2(Math.max(0, left) / Math.max(1, togo));
+    const fair = r2(Math.max(0, live && d === S.todayISO ? left - waitOf(b.id) : left) / Math.max(1, togo));
     const allow = on(d) ? (live ? fair : per) : 0;
     left = r2(left - spent);
     return { d: d, tx: tx, spent: spent, allow: allow, fair: fair, off: !on(d), over: spent > allow + 0.005 };
   });
   const ti = all.indexOf(S.todayISO);
-  if (ti >= 0) now = on(S.todayISO) ? rows[ti].fair : r2(Math.max(0, left) / Math.max(1, all.slice(ti + 1).filter(on).length));
+  if (ti >= 0) now = on(S.todayISO) ? rows[ti].fair : r2(Math.max(0, left - (live ? waitOf(b.id) : 0)) / Math.max(1, all.slice(ti + 1).filter(on).length));
   const list = rows.filter(x => !x.off || x.tx.length).reverse();
   return { per: per, now: now, list: list };
 }
