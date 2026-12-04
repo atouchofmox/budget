@@ -58,6 +58,10 @@
   .chip.dk.on { background:var(--dark); color:#fff; }
   .kv { display:flex; justify-content:space-between; font-size:14px; padding:6px 0; }
   .empty { color:var(--mute); font-size:14px; padding:10px 0; }
+  .rvt { display:inline-block; background:#f0efea; color:#6b6a65; border-radius:999px; padding:3px 9px; font-size:12px; } .rvt.up { background:#fbeaea; color:#c4343a; } .rvt.dn { background:var(--grn-soft); color:var(--grn); }
+  .rvd { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:3px; background:#12A37F; } .rvd.ov { background:#E5484D; }
+  .rvb { width:28px; height:28px; border-radius:50%; border:0; background:var(--soft); font-size:16px; cursor:pointer; font-family:inherit; color:var(--ink); }
+  .swt { width:44px; height:26px; border-radius:13px; background:#dcdad4; position:relative; flex-shrink:0; border:0; cursor:pointer; transition:background .2s; } .swt i { position:absolute; left:3px; top:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:left .2s; } .swt.on { background:var(--acc); } .swt.on i { left:21px; }
   .wchip { background:var(--soft); border-radius:14px; padding:6px 10px; font-size:13px; cursor:pointer; } .wchip.ok { background:var(--grn-soft); color:var(--grn); }
 .nav { position:fixed; left:50%; bottom:-1px; transform:translateX(-50%); z-index:20; display:grid; grid-template-columns:1fr auto 1fr; align-items:center;
     width:100%; max-width:460px; padding:8px 8px calc(10px + env(safe-area-inset-bottom)); border-radius:22px 22px 0 0; background:#121110; box-shadow:0 -6px 24px rgba(0,0,0,.12); }
@@ -440,7 +444,7 @@ function openMarkPaid(key) {
 // In the installed app, window.BUDGET_API = { url, key } and requests go straight to the JSON API.
 // Inside Google's own page, google.script.run is used as before.
 const MUTATE = ['addManual','saveTx','deleteTx','setTxTime','setTxAccount','addAccount','saveAccount','saveBudget','deleteBudget','moveBudget','setLeft','setCycleDay',
-  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings','shiftBudget','undoShift','dismissTransfer','splitTx','markSplitPaid'];
+  'attachIn','detachIn','dismissIn','forgetOwed','linkCardPay','markCardPaid','setBillStatus','editBill','addBill','startNewMonth','useSavings','shiftBudget','undoShift','dismissTransfer','splitTx','markSplitPaid','applyBudgetPlan'];
 let OFF = false, SAVED_AT = 0, SYNCING = false;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -839,21 +843,46 @@ function paydayCard() {
       <div class="sub" style="color:#9a5a17">${P.mode === 'payday' ? 'Budgets stay on this month until your salary lands' : `${rm(tot)} left over to sort`}</div></div>
     <button onclick="openPayday()" style="border:0;background:var(--acc);color:#fff;border-radius:999px;padding:9px 14px;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer">${P.mode === 'payday' ? "Salary's in" : 'Sort it'}</button></div>`;
 }
-let PAYCH = {};
+let PAYCH = {}, PSTEP = 1, PPLAN = {};
+function payPlanList() {   // budget changes to offer when the month closes
+  const R = S.review; if (!R || !R.show) return [];
+  const map = reviewPlan(); return R.budgets.filter(b => map[b.id] !== b.monthly).map(b => Object.assign({}, b, { to: map[b.id] }));
+}
 function openPayday() {
   const P = S.payday; if (!P || !P.pending) return;
   PAYCH = {}; P.items.forEach(x => PAYCH[x.id] = x.choice === 'save' ? 'save' : 'roll');
+  PSTEP = 1; PPLAN = {}; payPlanList().forEach(b => PPLAN[b.id] = true);
   const now = new Date(), hh = now.getHours(), t = ((hh % 12) || 12) + ':' + String(now.getMinutes()).padStart(2, '0') + ' ' + (hh < 12 ? 'am' : 'pm');
   showModal(`<div id="paysheet"></div>`);
   drawPayday(P.mode === 'payday' ? `This month closes now · ${t}` : esc(P.label || ''));
 }
+function startMonth() {
+  const L = payPlanList(), plan = {};
+  L.forEach(b => { if (PPLAN[b.id]) plan[b.id] = b.to; });
+  act('startNewMonth', PAYCH, Date.now(), L.length ? plan : null);
+}
 function drawPayday(sub) {
   const P = S.payday, el = document.getElementById('paysheet'); if (!el) return;
   el.dataset.sub = sub || el.dataset.sub || '';
+  const L = payPlanList(), steps = L.length ? `<div style="display:flex;gap:6px;margin-bottom:12px"><i style="flex:1;height:4px;border-radius:2px;background:var(--acc)"></i><i style="flex:1;height:4px;border-radius:2px;background:${PSTEP === 2 ? 'var(--acc)' : '#e8e6e1'}"></i></div>` : '';
+  if (PSTEP === 2) {
+    const on = L.filter(b => PPLAN[b.id]).length, same = R => R.budgets.filter(b => !L.some(x => x.id === b.id)).map(b => b.name);
+    const keep = same(S.review);
+    el.innerHTML = `${steps}<div style="font-size:18px;font-weight:500">Budgets for the new month</div><div class="sub">Based on how you've been spending. Switch off any you'd rather keep.</div>
+      ${L.map(b => `<div style="display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #f3f2ee">
+        <div class="grow" style="min-width:0"><div style="font-size:14px">${esc(b.name)}</div><div class="sub">${esc(b.why)}</div></div>
+        <span style="font-size:14px;white-space:nowrap">${PPLAN[b.id] ? `<s class="g">RM ${Math.round(b.monthly)}</s> RM ${Math.round(b.to)}` : `RM ${Math.round(b.monthly)}`}</span>
+        <button class="swt ${PPLAN[b.id] ? 'on' : ''}" data-pp="${b.id}" aria-label="Use the new amount"><i></i></button></div>`).join('')}
+      ${keep.length ? `<div class="sub" style="margin-top:10px">${esc(keep.join(', '))} stay${keep.length === 1 ? 's' : ''} the same.</div>` : ''}
+      <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="margin:0;background:var(--soft)" onclick="PSTEP=1;drawPayday()">Back</button>
+        <button class="btn acc" style="margin:0" onclick="startMonth()">${on ? 'Apply ' + on + ' change' + (on === 1 ? '' : 's') : 'Keep all as is'}</button></div>`;
+    wire('pp', id => { PPLAN[id] = !PPLAN[id]; drawPayday(); });
+    return;
+  }
   const tot = P.items.reduce((a, x) => a + x.left, 0);
   const roll = P.items.filter(x => PAYCH[x.id] === 'roll').reduce((a, x) => a + x.left, 0), save = tot - roll;
   const seg = x => `<div class="seg" style="width:170px;flex-shrink:0"><button class="${PAYCH[x.id] === 'roll' ? 'on' : ''}" style="font-size:12px;padding:7px 4px" onclick="PAYCH['${x.id}']='roll';drawPayday()">Roll over</button><button class="${PAYCH[x.id] === 'save' ? 'on' : ''}" style="font-size:12px;padding:7px 4px" onclick="PAYCH['${x.id}']='save';drawPayday()">Savings</button></div>`;
-  el.innerHTML = `<div style="text-align:center;padding:4px 0 2px"><div style="font-size:18px;font-weight:500">${P.mode === 'payday' ? 'Start the new month?' : "Last month's leftovers"}</div>
+  el.innerHTML = `${steps}<div style="text-align:center;padding:4px 0 2px"><div style="font-size:18px;font-weight:500">${P.mode === 'payday' ? 'Start the new month?' : "Last month's leftovers"}</div>
       <div class="sub" style="margin-top:4px">${el.dataset.sub}</div>
       <div style="font-size:34px;letter-spacing:-1px;color:${tot > 0 ? 'var(--grn)' : 'var(--ink)'};margin-top:10px">${rm(tot)}</div>
       <div class="sub">${P.items.length ? `left over across ${P.items.length} budget${P.items.length === 1 ? '' : 's'}` : 'nothing left over this time'}</div></div>
@@ -862,9 +891,62 @@ function drawPayday(sub) {
       <div class="grow" style="min-width:0"><div style="font-size:14px">${esc(x.name)}</div><div class="sub">${rm(x.left)}</div></div>${seg(x)}</div>`).join('')}
     <div class="kv" style="margin-top:10px"><span class="g">Into next month</span><span>${rm(roll)}</span></div>
     <div class="kv"><span class="g">Into Savings</span><span style="color:var(--grn)">${rm(save)}</span></div>` : ''}
-    <button class="btn acc" style="margin-top:10px" onclick="act('startNewMonth', PAYCH, Date.now())">${P.mode === 'payday' ? 'Start new month' : 'Done'}</button>
+    <button class="btn acc" style="margin-top:10px" onclick="${L.length ? 'PSTEP=2;drawPayday()' : 'startMonth()'}">${L.length ? 'Next · budgets' : P.mode === 'payday' ? 'Start new month' : 'Done'}</button>
     ${P.mode === 'payday' ? '<div class="sub" style="text-align:center;margin-top:8px">Not yet? Close this. If you never tap, the new month starts at 11:59 pm.</div>' : ''}`;
 }
+// ---------- Cycle review: what to change for next cycle (v5.13) ----------
+let RV = null;
+const rvTag = (to, m) => to > m ? '<span class="rvt up">Raise</span>' : to < m ? '<span class="rvt dn">Lower</span>' : '<span class="rvt">Keep</span>';
+const rvDots = h => h.map(v => `<i class="rvd ${v ? 'ov' : ''}"></i>`).join('');
+function reviewPlan() {   // what next cycle will use: a saved plan, else the suggestions
+  const R = S.review, map = {};
+  R.budgets.forEach(b => map[b.id] = R.pending && R.pending.map && R.pending.map[b.id] !== undefined ? R.pending.map[b.id] : b.to);
+  return map;
+}
+function reviewCard() {
+  const R = S.review; if (!R || !R.show || calOff !== 0) return '';
+  const sug = R.budgets.filter(b => b.to !== b.monthly);
+  const P = R.pending && R.pending.map, set = P ? R.budgets.filter(b => P[b.id] !== undefined && P[b.id] !== b.monthly) : [];
+  const toSave = Math.max(0, R.planned - R.spent);
+  const tile = (l, v, s, c) => `<div style="flex:1;background:var(--soft);border-radius:14px;padding:8px 10px;min-width:0"><div class="sub">${l}</div><div style="font-size:15px;${c || ''}">${v}</div><div class="sub" style="font-size:11px">${s}</div></div>`;
+  const row = (b, to) => `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f3f2ee">
+      <div style="width:34px;height:34px;border-radius:50%;background:${b.colour}1f;color:${b.colour};display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="ti ${b.icon}"></i></div>
+      <div class="grow" style="min-width:0"><div style="font-size:14px">${esc(b.name)}</div><div class="sub">${esc(b.why)}</div></div>
+      <div style="text-align:right;white-space:nowrap"><div style="font-size:14px">RM ${Math.round(b.monthly)} <span class="g">→</span> <b style="font-weight:500">RM ${Math.round(to)}</b></div>${rvTag(to, b.monthly)}</div></div>`;
+  return `<div class="icard"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:16px;font-weight:500">Cycle review</div>
+        <div class="sub">${esc(R.label)} · ${R.mode === 'soon' ? (R.daysLeft <= 1 ? 'last day' : R.daysLeft + ' days to go') : 'just ended'}</div></div><i class="ti ti-sparkles" style="font-size:20px;color:var(--acc)"></i></div>
+    <div style="display:flex;gap:8px;margin-top:12px">${tile('Spent', 'RM ' + Math.round(R.spent).toLocaleString(), 'of RM ' + Math.round(R.planned).toLocaleString())}${tile('Under plan', R.under + ' budget' + (R.under === 1 ? '' : 's'), R.over + ' over', 'color:var(--grn)')}${tile('Left over', 'RM ' + Math.round(toSave), R.mode === 'soon' ? 'if it holds' : 'to sort', 'color:var(--grn)')}</div>
+    ${P ? `<div class="lbl" style="margin-top:14px">Set for next cycle ✓</div>${set.length ? set.map(b => row(b, P[b.id])).join('') : '<div class="sub" style="padding:6px 0">Keeping every budget the same.</div>'}
+        <button class="btn" style="margin-top:12px;background:var(--soft)" onclick="openReview()">Change</button>`
+      : sug.length ? `<div class="lbl" style="margin-top:14px">For next cycle</div>${sug.map(b => row(b, b.to)).join('')}<button class="btn acc" style="margin-top:14px" onclick="openReview()">Review &amp; apply</button>`
+      : `<div class="sub" style="margin-top:12px">Every budget is close to how you actually spend. Nothing to change.</div><button class="btn ghost" style="margin-top:6px" onclick="openReview()">See each budget</button>`}
+    ${R.cycles < 3 ? `<div class="sub" style="margin-top:10px;font-size:12px">Based on ${R.cycles === 1 ? 'this cycle only' : 'the last ' + R.cycles + ' cycles'}. Suggestions get better with more months.</div>` : ''}</div>`;
+}
+function openReview() { RV = reviewPlan(); showModal('<div id="rvsheet"></div>'); drawReview(); }
+function drawReview() {
+  const R = S.review, el = document.getElementById('rvsheet'); if (!el) return;
+  const net = R.budgets.reduce((a, b) => a + (RV[b.id] - b.monthly), 0);
+  const row = b => {
+    const to = RV[b.id], max = Math.max(b.plan, b.proj, to, 1) * 1.08, w = v => (v / max * 100).toFixed(1), over = b.proj > b.plan + 0.5;
+    return `<div style="padding:12px 0;border-bottom:1px solid #f3f2ee">
+      <div style="display:flex;justify-content:space-between;align-items:center"><div style="display:flex;gap:8px;align-items:center"><i class="ti ${b.icon}" style="color:${b.colour}"></i><span style="font-size:14px">${esc(b.name)}</span></div>${rvTag(to, b.monthly)}</div>
+      <div style="position:relative;height:10px;border-radius:6px;background:#f0efea;margin-top:9px">
+        <div style="position:absolute;left:0;top:0;bottom:0;width:${w(b.spent)}%;border-radius:6px;background:${over ? 'var(--bad)' : b.colour}"></div>
+        <div style="position:absolute;left:calc(${w(b.plan)}% - 1px);top:-4px;width:2px;height:18px;background:var(--ink);border-radius:2px"></div>
+        ${to !== b.monthly ? `<div style="position:absolute;left:calc(${w(to)}% - 6px);top:-7px;width:12px;height:12px;border-radius:50%;background:#fff;border:2.5px solid var(--acc)"></div>` : ''}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:7px;font-size:12px"><span class="g">Spent RM ${Math.round(b.spent)} of ${Math.round(b.plan)} · ${rvDots(b.hist)}</span>
+        <span style="display:flex;align-items:center;gap:6px"><button class="rvb" data-rvm="${b.id}">−</button><b style="font-weight:500;font-size:14px;min-width:58px;text-align:center">RM ${Math.round(to)}</b><button class="rvb" data-rvp="${b.id}">+</button></span></div></div>`; };
+  el.innerHTML = `<div style="font-size:18px;font-weight:500">Next cycle's budgets</div><div class="sub">Based on ${R.cycles === 1 ? 'this cycle' : 'this cycle and the ' + (R.cycles - 1) + ' before it'}</div>
+    <div style="display:flex;gap:14px;margin-top:10px;font-size:12px;flex-wrap:wrap" class="g"><span><i style="display:inline-block;width:2px;height:11px;background:var(--ink);vertical-align:-1px"></i> budget</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;border:2.5px solid var(--acc);vertical-align:-2px"></i> suggested</span><span>${rvDots([1, 0])} over / under, oldest first</span></div>
+    ${R.budgets.map(row).join('')}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;background:var(--soft);border-radius:14px;padding:10px 12px"><span class="g" style="font-size:13px">Net change</span>
+      <span style="font-size:15px;color:${net > 0 ? 'var(--bad)' : 'var(--grn)'}">${Math.abs(net) < 0.5 ? 'No change' : (net < 0 ? '−' : '+') + 'RM ' + Math.round(Math.abs(net)) + (net < 0 ? ' a month freed up' : ' a month more')}</span></div>
+    <button class="btn acc" style="margin-top:12px" onclick="saveReview()">Use for next cycle</button>
+    <div class="sub" style="text-align:center;margin-top:8px">This month stays as it is. New amounts start when you tap Salary's in.</div>`;
+  wire('rvm', id => { RV[id] = Math.max(0, Math.round((RV[id] - 10) / 10) * 10); drawReview(); });
+  wire('rvp', id => { RV[id] = Math.round((RV[id] + 10) / 10) * 10; drawReview(); });
+}
+function saveReview() { const map = {}; S.review.budgets.forEach(b => map[b.id] = RV[b.id]); act('applyBudgetPlan', map).then(() => toast('Set for next cycle')); }
 // Each budget against an even split of the month so far
 function budgetByBudget() {
   const days = cycDays(), day = Math.min(days, cycDay());
@@ -2057,6 +2139,7 @@ function renderIns() {
       <div class="seg2">${[[0, 'This cycle'], [-1, 'Last cycle']].map(([o, l]) => `<button class="${calOff === o ? 'on' : ''}" onclick="calOff=${o};renderIns()">${l}</button>`).join('')}</div>
     </div>
     <div style="padding-bottom:100px">
+    ${reviewCard()}
     ${card('Pace', calOff === 0 ? 'this cycle vs last' : 'day by day', chartSvg)}
     ${card('Where it went', 'by tag · tap a bubble', bub)}
     ${notes.length ? card('Worth knowing', notes.length, '<div style="margin-top:6px">' + notes.map(([ic, bg, fg, t]) => `<div class="ins"><span class="ii" style="${bg ? 'background:' + bg + ';' : ''}${fg ? 'color:' + fg : ''}"><i class="ti ${ic}"></i></span><div>${t}</div></div>`).join('') + '</div>') : ''}
